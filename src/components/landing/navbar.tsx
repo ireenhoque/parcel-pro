@@ -9,16 +9,39 @@ import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
 
 const navItems = [
-  { label: "Home", href: "#home" },
-  { label: "Track Parcel", href: "#track" },
-  { label: "Branches", href: "#branches" },
-  { label: "About Us", href: "#about" },
+  { label: "Home", href: "/" },
+  { label: "Track Parcel", href: "/track" },
+  { label: "Branches", href: "/branches" },
+  { label: "About Us", href: "/#about" },
 ];
 
 export function Navbar() {
   const [open, setOpen] = useState(false);
   const router = useRouter();
   const { data: session, isPending } = authClient.useSession();
+  const role = (session?.user as { role?: string } | undefined)?.role;
+  const roleLinks =
+    role === "CUSTOMER"
+      ? [
+          { label: "Dashboard", href: "/customer/dashboard" },
+          { label: "Book Parcel", href: "/book-parcel" },
+          { label: "My Parcels", href: "/my-parcels" },
+        ]
+      : role === "OPERATOR"
+        ? [
+            { label: "Dashboard", href: "/operator/dashboard" },
+            { label: "Operator Parcels", href: "/operator/parcels" },
+            { label: "My Branch", href: "/operator/branch" },
+          ]
+        : role === "ADMIN"
+          ? [
+              { label: "Dashboard", href: "/admin/dashboard" },
+              { label: "Users", href: "/admin/users" },
+              { label: "Admin Branches", href: "/admin/branches" },
+              { label: "Parcels", href: "/admin/parcels" },
+              { label: "Failed Parcels", href: "/admin/failed-parcels" },
+            ]
+          : [];
 
   const handleLogout = async () => {
     await authClient.signOut();
@@ -39,6 +62,15 @@ export function Navbar() {
 
         <nav className="hidden items-center gap-6 md:flex" aria-label="Primary">
           {navItems.map((item) => (
+            <Link
+              key={item.label}
+              href={item.href}
+              className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+            >
+              {item.label}
+            </Link>
+          ))}
+          {roleLinks.map((item) => (
             <Link
               key={item.label}
               href={item.href}
@@ -90,6 +122,16 @@ export function Navbar() {
         <div id="mobile-nav" className="border-t border-border bg-background md:hidden">
           <nav className="mx-auto flex max-w-6xl flex-col gap-1 px-4 py-4" aria-label="Mobile">
             {navItems.map((item) => (
+              <Link
+                key={item.label}
+                href={item.href}
+                className="rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                onClick={() => setOpen(false)}
+              >
+                {item.label}
+              </Link>
+            ))}
+            {roleLinks.map((item) => (
               <Link
                 key={item.label}
                 href={item.href}

@@ -2,14 +2,15 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowRight, MapPin, PackageCheck, Search, Truck } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 export function Hero() {
+  const router = useRouter();
   const [trackingId, setTrackingId] = useState("");
-  const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const handleTrack = (event: React.FormEvent<HTMLFormElement>) => {
@@ -18,16 +19,11 @@ export function Hero() {
 
     if (!value) {
       setError("Please enter a tracking ID.");
-      setMessage(null);
       return;
     }
 
-    // Tracking lookup is not implemented yet. We keep the input functional
-    // and avoid showing fake tracking results.
     setError(null);
-    setMessage(
-      `Tracking for "${value}" is not available yet. Online tracking integration is pending.`
-    );
+    router.push(`/track?trackingId=${encodeURIComponent(value)}`);
   };
 
   return (
@@ -74,14 +70,6 @@ export function Hero() {
             {error ? (
               <p className="mt-2 text-sm text-destructive" role="alert">
                 {error}
-              </p>
-            ) : null}
-            {message ? (
-              <p
-                className="mt-2 rounded-md border border-border bg-muted/60 px-3 py-2 text-sm text-muted-foreground"
-                role="status"
-              >
-                {message}
               </p>
             ) : null}
           </form>
@@ -144,7 +132,7 @@ export function Hero() {
                 <div>
                   <p className="font-medium text-foreground">Track by ID</p>
                   <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                    Use your tracking ID to follow progress once tracking is connected.
+                    Use your tracking ID to follow live parcel progress.
                   </p>
                 </div>
               </div>

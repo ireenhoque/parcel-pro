@@ -1,29 +1,22 @@
-"use client";
-
 import Link from "next/link";
 import { Package } from "lucide-react";
-import { useEffect, useState } from "react";
 
 const quickLinks = [
-  { label: "Home", href: "#home" },
-  { label: "Track Parcel", href: "#track" },
-  { label: "Branches", href: "#branches" },
-  { label: "About Us", href: "#about" },
+  { label: "Home", href: "/" },
+  { label: "Track Parcel", href: "/#track" },
+  { label: "Branches", href: "/branches" },
+  { label: "About Us", href: "/#about" },
 ];
 
 const usefulLinks = [
   { label: "Login", href: "/login" },
   { label: "Register", href: "/register" },
-  { label: "Track Parcel", href: "#track" },
-  { label: "Branches", href: "#branches" },
+  { label: "Track Parcel", href: "/#track" },
+  { label: "Branches", href: "/branches" },
 ];
 
 export function Footer() {
-  const [year, setYear] = useState<number | null>(null);
-
-  useEffect(() => {
-    setYear(new Date().getFullYear());
-  }, []);
+  const year = 2026;
 
   return (
     <footer className="border-t border-border bg-muted/30">
