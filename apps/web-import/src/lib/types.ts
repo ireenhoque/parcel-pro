@@ -1,0 +1,232 @@
+export type Branch = {
+  _id: string;
+  branchCode: string;
+  name: string;
+  address: string;
+  district: string;
+  area: string;
+  phone: string;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+
+export type Parcel = {
+  _id: string;
+  trackingId: string;
+  customerId?: string;
+  sender: { name: string; phone: string; address: string; district: string; area: string };
+  receiver: { name: string; phone: string; address: string; district: string; area: string };
+  originBranchId: string;
+  destinationBranchId: string;
+  currentBranchId?: string | null;
+  category: string;
+  description?: string;
+  weightKg: number;
+  declaredValue?: number;
+  deliveryInstructions?: string;
+  paymentMode: "PREPAID" | "COD";
+  parcelStatus: string;
+  deliveryCharge: number;
+  codCollectionAmount: number;
+  totalPayable: number;
+  paymentStatus: string;
+  deliveryAttemptCount: number;
+  codCollectedAmount?: number | null;
+  paymentDeadlineAt?: string | null;
+  paidAt?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+  deliveredAt?: string | null;
+};
+
+export type TrackingEvent = {
+  status: string;
+  note?: string;
+  location: string;
+  createdAt?: string;
+  timestamp?: string;
+  isPublic?: boolean;
+  actorRole?: string | null;
+};
+
+export type UserAccount = {
+  id: string;
+  name: string;
+  email: string;
+  role: "CUSTOMER" | "OPERATOR" | "ADMIN";
+  phone?: string | null;
+  employeeId?: string | null;
+  branchId?: string | null;
+  status: "ACTIVE" | "SUSPENDED";
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type PaginatedUsersResponse = {
+  users: UserAccount[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+};
+
+export type AdminStats = {
+  users: {
+    total: number;
+    customers: number;
+    operators: number;
+    admins: number;
+    active: number;
+    suspended: number;
+  };
+  branches: {
+    total: number;
+    active: number;
+    inactive: number;
+  };
+  parcels: {
+    total: number;
+    delivered: number;
+    pending: number;
+    inTransit: number;
+    failed: number;
+    cancelled: number;
+  };
+  payments: {
+    paidPrepaidParcels: number;
+    unpaidPrepaidParcels: number;
+    codPendingParcels: number;
+    codCollectedParcels: number;
+    totalCollectedCodAmount: number;
+    gatewayPaymentsAvailable: boolean;
+    gatewayPaidCount?: number;
+    gatewayPendingCount?: number;
+    gatewayFailedCount?: number;
+    totalPaidPrepaidAmount?: number;
+  };
+};
+
+export type AdminBranchSummary = {
+  id: string;
+  name: string;
+  branchCode: string;
+  district: string;
+};
+
+export type AdminParcel = {
+  id: string;
+  trackingId: string;
+  category: string;
+  weightKg: number;
+  paymentMode: "PREPAID" | "COD";
+  parcelStatus: string;
+  paymentStatus: string;
+  deliveryCharge: number;
+  totalPayable: number;
+  codCollectedAmount: number | null;
+  deliveryAttemptCount: number;
+  originBranch: AdminBranchSummary | null;
+  destinationBranch: AdminBranchSummary | null;
+  currentBranch: AdminBranchSummary | null;
+  createdAt?: string;
+  updatedAt?: string;
+  deliveredAt: string | null;
+  cancelledAt: string | null;
+};
+
+export type PaginationMeta = {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+};
+
+export type PaginatedBranchesResponse = {
+  branches: Branch[];
+  pagination: PaginationMeta;
+};
+
+export type PaginatedParcelsResponse = {
+  parcels: Parcel[];
+  pagination: PaginationMeta;
+};
+
+export type PaginatedAdminParcelsResponse = {
+  parcels: AdminParcel[];
+  pagination: PaginationMeta;
+};
+
+export type GatewayPayment = {
+  _id?: string;
+  id?: string;
+  parcelId: string;
+  transactionId: string;
+  amount: number;
+  currency: string;
+  paymentMethod: "SSLCOMMERZ" | "COD";
+  gatewayName: string;
+  status: "INITIATED" | "PENDING" | "PAID" | "FAILED" | "CANCELLED" | "EXPIRED";
+  purpose: string;
+  paidAt?: string | null;
+  expiresAt?: string | null;
+  createdAt?: string;
+};
+
+export type PaginatedPaymentsResponse = {
+  payments: GatewayPayment[];
+  pagination: PaginationMeta;
+};
+
+export type PaymentLookupResponse = {
+  payment: {
+    id: string;
+    parcelId: string;
+    transactionId: string;
+    amount: number;
+    currency: string;
+    paymentMethod: "SSLCOMMERZ" | "COD";
+    gatewayName: string;
+    status: "INITIATED" | "PENDING" | "PAID" | "FAILED" | "CANCELLED" | "EXPIRED";
+    paidAt: string | null;
+    expiresAt: string | null;
+    createdAt?: string;
+  };
+  parcel: {
+    _id: string;
+    trackingId: string;
+    parcelStatus: string;
+    paymentMode: "PREPAID" | "COD";
+    paymentStatus: string;
+    totalPayable: number;
+    paidAt?: string | null;
+  } | null;
+};
+
+export type AdminPayment = {
+  id: string;
+  transactionId: string;
+  amount: number;
+  currency: string;
+  paymentMethod: "SSLCOMMERZ" | "COD";
+  gatewayName: string;
+  status: "INITIATED" | "PENDING" | "PAID" | "FAILED" | "CANCELLED" | "EXPIRED";
+  purpose: string;
+  paidAt: string | null;
+  expiresAt: string | null;
+  createdAt?: string;
+  parcel: {
+    id: string;
+    trackingId: string;
+    parcelStatus: string;
+    paymentStatus: string;
+  } | null;
+};
+
+export type PaginatedAdminPaymentsResponse = {
+  payments: AdminPayment[];
+  pagination: PaginationMeta;
+};
