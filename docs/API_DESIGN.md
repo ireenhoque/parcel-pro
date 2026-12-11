@@ -1,0 +1,313 @@
+# ParcelPro - API Design
+
+## 1. API Conventions
+
+### 1.1 Base URLs
+- Better Auth: `/api/auth/*` (Express, handled by Better Auth)
+- App API: `/api/v1`
+- Health: `/health`
+
+### 1.2 Auth & Access
+- Authentication: Better Auth session (cookie-based).
+- Session check: server validates session on protected requests using Better Auth server API (`getSession`).
+- Authorization: server-side role checks on every protected endpoint.
+- Roles: `CUSTOMER`, `OPERATOR`, `ADMIN`.
+- Suspended users cannot access protected resources.
+- No email verification for MVP.
+
+### 1.3 Common Rules
+- Validate request body/params/query with Zod.
+- Use shared TypeScript types/validation where practical.
+- Return safe DTOs (do not expose raw DB docs for public endpoints).
+- Pagination for list endpoints (`page`, `limit`).
+- Basic rate limiting for auth, public tracking, and payment endpoints.
+
+### 1.4 Standard Response
+```json
+{ "success": true, "message": "...", "data": {} }
+```
+Errors:
+```json
+{ "success": false, "message": "...", "error": { "code": "..." } }
+```
+
+## 2. Better Auth Endpoints (Built-in)
+
+| Endpoint | Method | Access | Purpose |
+|---|---|---:|---|
+| `/api/auth/sign-up/email` | POST | Public | Customer signup (must force role CUSTOMER) |
+| `/api/auth/sign-in/email` | POST | Public | Email/password login |
+| `/api/auth/sign-out` | POST | Authenticated | Logout |
+| `/api/auth/get-session` | GET | Authenticated | Current session |
+| `/api/auth/request-password-reset` | POST | Public | Request email-based password reset |
+| `/api/auth/reset-password` | POST | Public | Complete password reset |
+
+**Note:** Public signup must not allow role/branchId/status override. Admin/operator accounts are created by admin (or seed script for first admin).
+
+### 2.1 Implemented Auth & User Management Foundation (Current)
+
+| Method | Path | Access | Description |
+|---|---|---:|---|
+| GET | `/api/v1/users/me` | Any active session | Current user profile |
+| GET | `/api/v1/users` | ADMIN | Paginated user listing (`role`, `status`, `search`, `page`, `limit`) |
+| POST | `/api/v1/users/staff` | ADMIN | Create OPERATOR account only (`name`, `email`, `password`, `phone`, `employeeId`, active `branchId`) |
+| PATCH | `/api/v1/users/:id/status` | ADMIN | Suspend/activate a user |
+| PATCH | `/api/v1/users/:id/branch` | ADMIN | Reassign an OPERATOR to another active branch (revokes existing sessions on change) |
+
+Implementation notes:
+- Better Auth user collection is extended with `role`, `phone`, `employeeId`, `branchId`, `status`.
+- `role`, `status`, `employeeId`, `branchId` are server-owned (`input: false`).
+- Public signup is forced to `CUSTOMER` + `ACTIVE`; privileged fields are rejected.
+- Initial `ADMIN` is created exclusively via `seed-admin.ts`; `POST /api/v1/users/staff` rejects `ADMIN` and `CUSTOMER` roles and creates `OPERATOR` accounts only, enforcing `phone`, `employeeId`, active `branchId`, and unique operator phone.
+- `PATCH /api/v1/users/:id/branch` validates `OPERATOR` role and active target branch; if `branchId` changes, existing Better Auth sessions for that operator are revoked so they must sign in again.
+- Suspended users are rejected on protected routes and session creation.
+- Password reset email is configurable through `RESEND_API_KEY` and `EMAIL_FROM` (not operational until configured).
+
+### 2.2 Implemented Branch Management (Current)
+
+| Method | Path | Access | Description |
+|---|---|---:|---|
+| GET | `/api/v1/branches` | Public | List active branches only |
+| GET | `/api/v1/branches/:id` | Public | Get active branch details |
+| GET | `/api/v1/branches/admin` | ADMIN | List all branches (including inactive, paginated `page`/`limit`) |
+| GET | `/api/v1/branches/admin/:id` | ADMIN | Get any branch by id |
+| POST | `/api/v1/branches` | ADMIN | Create branch |
+| PATCH | `/api/v1/branches/:id` | ADMIN | Update branch information |
+| PATCH | `/api/v1/branches/:id/status` | ADMIN | Activate/deactivate branch (`{ "isActive": boolean }`) |
+| GET | `/api/v1/branches/my-assigned` | OPERATOR | Get operator's assigned branch (from session `branchId`) |
+
+Implementation notes:
+- Public endpoints never return inactive branches.
+- `branchCode` is trimmed/normalized to uppercase and must be unique.
+- Invalid MongoDB IDs return `400`; missing branches return `404`.
+- Branches are never deleted (activate/deactivate only).
+- Operator assigned-branch lookup uses server-side session `branchId`; client-supplied branch IDs are not trusted for operator scope.
+
+## 3. Public Endpoints
+
+### 3.1 Branches (implemented)
+| Method | Path | Access | Description |
+|---|---|---:|---|
+| GET | `/api/v1/branches` | Public | List active branches only (public branch information) |
+| GET | `/api/v1/branches/:id` | Public | Get active branch details (inactive/not found returns 404) |
+
+> Note: implemented under `/api/v1/branches` (existing scaffold path). `/api/v1/public/branches` may be added later as an alias if needed.
+
+### 3.2 Pricing Calculator
+| Method | Path | Access | Description |
+|---|---|---:|---|
+| POST | `/api/v1/public/pricing/calculate` | Public | Calculate delivery charge |
+
+**Request**
+```json
+{ "originBranchId": "...", "destinationBranchId": "...", "weightKg": 2.5 }
+```
+**Rules**
+- Server loads active pricing config.
+- Dhaka pricing applies when both districts are `Dhaka`.
+- Same-branch booking is allowed.
+- Returns server-calculated charge only.
+
+### 3.3 Public Tracking
+| Method | Path | Access | Description |
+|---|---|---:|---|
+| GET | `/api/v1/public/track/:trackingId` | Public | Track parcel by Tracking ID |
+
+**Rules**
+- Basic rate limiting.
+- Safe response only: trackingId, parcel status, origin/destination branch info, booking/delivery/cancel timestamps as applicable, public timeline.
+- Must not expose customer phone/email/street address, staff identities, or payment details.
+
+## 4. Customer Endpoints (`/api/v1/customer`)
+
+All require active CUSTOMER session.
+
+### 4.1 Profile
+| Method | Path | Access | Description |
+|---|---|---:|---|
+| GET | `/api/v1/customer/me` | CUSTOMER | Get own profile |
+| PATCH | `/api/v1/customer/me` | CUSTOMER | Update own profile (name/phone etc.) |
+
+No customer account deletion.
+
+### 4.2 Parcels (implemented - current paths)
+| Method | Path | Access | Description |
+|---|---|---:|---|
+| POST | `/api/v1/parcels/quote` | Public (pricing estimate only) | Calculate delivery charge for active branches/weight (server-calculated) |
+| POST | `/api/v1/parcels` | CUSTOMER | Book parcel (server validates, recalculates charge, generates tracking ID) |
+| GET | `/api/v1/parcels/mine` | CUSTOMER | List own parcels (paginated `page`/`limit`) |
+| GET | `/api/v1/parcels/:id` | CUSTOMER | Get own parcel details (ownership enforced) |
+| PATCH | `/api/v1/parcels/:id` | CUSTOMER | Edit parcel before origin branch receipt (BOOKED only; recalculates charge) |
+| POST | `/api/v1/parcels/:id/cancel` | CUSTOMER | Cancel before origin branch receipt (BOOKED only) |
+| GET | `/api/v1/parcels/track/:trackingId` | Public | Public tracking lookup (safe DTO only; no private customer/staff/payment details) |
+
+### 4.3 Operator Parcel Processing (implemented)
+| Method | Path | Access | Description |
+|---|---|---:|---|
+| GET | `/api/v1/parcels/operator` | OPERATOR | List parcels relevant to operator's assigned branch (server session branchId). Supports `status`, `search`, `page`, `limit` query. |
+| GET | `/api/v1/parcels/operator/:id` | OPERATOR | Get parcel detail + history for assigned-branch parcel only |
+| POST | `/api/v1/parcels/operator/:id/receive-origin` | OPERATOR | Confirm origin receipt (BOOKED -> RECEIVED_AT_ORIGIN; prepaid must be PAID) |
+| POST | `/api/v1/parcels/operator/:id/dispatch` | OPERATOR | Dispatch from origin/current branch (RECEIVED_AT_ORIGIN -> DISPATCHED; not for same-branch) |
+| POST | `/api/v1/parcels/operator/:id/receive-destination` | OPERATOR | Confirm destination arrival (DISPATCHED -> RECEIVED_AT_DESTINATION) |
+| POST | `/api/v1/parcels/operator/:id/out-for-delivery` | OPERATOR | Mark out for delivery (same-branch allows RECEIVED_AT_ORIGIN/DELIVERY_FAILED; interbranch allows RECEIVED_AT_DESTINATION/DELIVERY_FAILED; max 3 attempts) |
+| POST | `/api/v1/parcels/operator/:id/deliver` | OPERATOR | Mark delivered (OUT_FOR_DELIVERY -> DELIVERED; COD requires sufficient collected amount) |
+| POST | `/api/v1/parcels/operator/:id/fail-delivery` | OPERATOR | Record failed attempt (OUT_FOR_DELIVERY -> DELIVERY_FAILED; increments attempt count; max 3) |
+
+### 4.4 Admin Failed-Delivery Handling (minimal, implemented)
+| Method | Path | Access | Description |
+|---|---|---:|---|
+| GET | `/api/v1/parcels/admin/problems` | ADMIN | List failed-delivery/problem parcels for review (paginated `page`/`limit`) |
+| GET | `/api/v1/parcels/admin/:id` | ADMIN | Get parcel + full tracking history for admin review |
+| POST | `/api/v1/parcels/admin/:id/resolve` | ADMIN | Manual resolution: `action=CANCEL` or `action=RETURN_TO_BRANCH` (no automated return/refund) |
+
+> Planned aliases/compatibility: `/api/v1/customer/parcels*` may be added during API consolidation.
+
+**Booking request (example)**
+```json
+{
+  "sender": { "name": "", "phone": "", "address": "", "district": "", "area": "" },
+  "receiver": { "name": "", "phone": "", "address": "", "district": "", "area": "" },
+  "originBranchId": "...",
+  "destinationBranchId": "...",
+  "category": "PARCEL",
+  "description": "...",
+  "weightKg": 1.5,
+  "declaredValue": 0,
+  "deliveryInstructions": "...",
+  "paymentMode": "PREPAID",
+  "codCollectionAmount": 0
+}
+```
+
+**Server responsibilities**
+- Validate active branches (same-branch allowed).
+- Calculate delivery charge server-side and save it at booking.
+- Generate unique Tracking ID immediately.
+- Create initial tracking history record.
+- For PREPAID: create pending payment state/deadline (24 hours). Prepaid must be paid before branch processing.
+- For COD: set COD pending status; total collectible = delivery charge + applicable product collection amount.
+
+### 4.3 Payments (implemented)
+| Method | Path | Access | Description |
+|---|---|---|---|
+| POST | `/api/v1/payments/sslcommerz/initiate` | CUSTOMER | Start/retry prepaid payment for own parcel (rate-limited) |
+| GET | `/api/v1/payments/mine` | CUSTOMER | View own payment history (paginated, optional `parcelId` filter) |
+| GET | `/api/v1/payments/by-transaction/:transactionId` | CUSTOMER | Get verified payment + parcel status for a transaction |
+
+**Initiate request**
+```json
+{ "parcelId": "..." }
+```
+**Server responsibilities**
+- Owner check.
+- Parcel must be PREPAID and not cancelled/delivered.
+- Reject if pending payment expired (24 hours) unless a new pending payment flow is explicitly allowed by business rule (default: mark expired; customer/admin handles next step).
+- Use server-calculated amount (integer BDT).
+- Create unique `transactionId` and SSLCommerz session.
+- Prevent duplicate active payments.
+
+## 5. Payment Callback Endpoints (SSLCommerz)
+
+| Method | Path | Access | Description |
+|---|---|---:|---|
+| POST | `/api/v1/payments/sslcommerz/success` | Gateway/Server | Success callback |
+| POST | `/api/v1/payments/sslcommerz/fail` | Gateway/Server | Fail callback |
+| POST | `/api/v1/payments/sslcommerz/cancel` | Gateway/Server | Cancel callback |
+| POST | `/api/v1/payments/sslcommerz/ipn` | Gateway/Server | IPN callback |
+
+**Server responsibilities**
+- Verify payment on backend with SSLCommerz validation API.
+- Match `transactionId`, amount, currency, parcel.
+- Idempotent updates (safe for repeated callbacks).
+- On valid payment: mark payment PAID and parcel prepaid status PAID.
+- Do not mark paid from frontend redirect alone.
+
+## 6. Operator Endpoints (`/api/v1/operator`)
+
+All require active OPERATOR session. Operator must belong to one branch and can access only assigned-branch parcels.
+
+| Method | Path | Access | Description |
+|---|---|---:|---|
+| GET | `/api/v1/operator/me` | OPERATOR | Own profile + assigned branch |
+| GET | `/api/v1/operator/parcels` | OPERATOR | List assigned-branch parcels |
+| GET | `/api/v1/operator/parcels/:id` | OPERATOR | Get assigned-branch parcel detail |
+| POST | `/api/v1/operator/parcels/:id/receive` | OPERATOR | Receive parcel at origin branch |
+| POST | `/api/v1/operator/parcels/:id/dispatch` | OPERATOR | Dispatch parcel |
+| POST | `/api/v1/operator/parcels/:id/deliver` | OPERATOR | Mark delivered |
+| POST | `/api/v1/operator/parcels/:id/fail-delivery` | OPERATOR | Record failed delivery attempt |
+
+**Action body (simple)**
+```json
+{ "note": "optional", "location": "optional" }
+```
+**Deliver (COD) body**
+```json
+{ "codCollectedAmount": 500, "note": "optional" }
+```
+
+**Server responsibilities**
+- Enforce branch-scope and allowed status transitions.
+- PREPAID must be paid before branch processing/receive/dispatch.
+- Max 3 delivery attempts.
+- COD delivery requires recorded sufficient collected amount (`deliveryCharge + applicable product collection amount`).
+- Every action appends a tracking history record.
+
+## 7. Admin Endpoints (`/api/v1/admin`)
+
+All require active ADMIN session.
+
+### 7.1 Users / Operators (implemented under `/api/v1/users`; `/api/v1/admin/*` aliases pending)
+| Method | Path | Access | Description | Status |
+|---|---|---:|---|---|
+| GET | `/api/v1/users` | ADMIN | List users (paginated, filterable by `role`, `status`, `search`) | Implemented |
+| POST | `/api/v1/users/staff` | ADMIN | Create operator (`employeeId`, `phone`, active `branchId` required; `OPERATOR` only) | Implemented |
+| PATCH | `/api/v1/users/:id/status` | ADMIN | Suspend/activate user | Implemented |
+| PATCH | `/api/v1/users/:id/branch` | ADMIN | Change operator branch assignment (revokes sessions on change) | Implemented |
+| POST | `/api/v1/admin/admins` | ADMIN | Create admin | Not permitted (initial ADMIN via `seed-admin.ts` only) |
+
+### 7.2 Branches (implemented; current paths)
+| Method | Path | Access | Description |
+|---|---|---:|---|
+| GET | `/api/v1/branches/admin` | ADMIN | List all branches (including inactive, paginated `page`/`limit`) |
+| GET | `/api/v1/branches/admin/:id` | ADMIN | Get branch details |
+| POST | `/api/v1/branches` | ADMIN | Create branch |
+| PATCH | `/api/v1/branches/:id` | ADMIN | Update branch |
+| PATCH | `/api/v1/branches/:id/status` | ADMIN | Activate/deactivate branch |
+
+> Planned alias: same capabilities may also be exposed under `/api/v1/admin/branches` during admin module consolidation.
+
+### 7.3 Parcels / Payments / Stats
+| Method | Path | Access | Description | Status |
+|---|---|---:|---|---|
+| GET | `/api/v1/admin/parcels` | ADMIN | List all parcels (paginated, newest first, filterable by `search`, `parcelStatus`, `paymentMode`, `paymentStatus`, `from`, `to`; safe DTOs without customer/receiver PII) | Implemented |
+| GET | `/api/v1/admin/stats` | ADMIN | Dashboard statistics via MongoDB aggregation (users, branches, parcels, parcel-level payment counts/COD sum; `gatewayPaymentsAvailable: false`) | Implemented |
+| GET | `/api/v1/parcels/admin/problems` | ADMIN | List failed-delivery/problem parcels for review (paginated `page`/`limit`) | Implemented |
+| GET | `/api/v1/parcels/admin/:id` | ADMIN | Get parcel + full tracking history for admin review | Implemented |
+| POST | `/api/v1/parcels/admin/:id/resolve` | ADMIN | Manual resolution (`CANCEL` or `RETURN_TO_BRANCH`) | Implemented |
+| GET | `/api/v1/admin/payments` | ADMIN | List gateway payments (safe DTOs, paginated) | Implemented |
+| GET | `/api/v1/admin/parcels/export` | ADMIN | CSV export | Pending |
+| GET | `/api/v1/admin/payments/export` | ADMIN | CSV export | Pending |
+
+### 7.4 Pricing
+| Method | Path | Access | Description |
+|---|---|---:|---|
+| GET | `/api/v1/admin/pricing` | ADMIN | Get active pricing config |
+| PATCH | `/api/v1/admin/pricing` | ADMIN | Update pricing config |
+
+## 8. Implementation Status Notes
+
+Implemented:
+- Branch public reads and admin management (`/api/v1/branches*`), including paginated `/api/v1/branches/admin`.
+- Auth foundation (Better Auth `/api/auth/*`), role/status/branch management (`/api/v1/users*`).
+- Parcel booking, quote, public tracking, customer/operator/admin workflows (`/api/v1/parcels*`), including paginated list endpoints (`mine`, `operator`, `admin/problems`).
+- Admin stats, parcel oversight, payment oversight (`/api/v1/admin/payments`), and pricing configuration (`/api/v1/admin/*`).
+- SSLCommerz sandbox payment initiation, callback, IPN, and server-side validation (`/api/v1/payments/*`).
+- Security middleware: Helmet headers, CORS with credentials, and rate limiting on `/api/auth/*`, `/api/v1/parcels/track/:trackingId`, and `/api/v1/payments/sslcommerz/initiate`.
+
+### Sandbox Smoke-Test Procedure (Manual)
+1. Configure `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SSLCOMMERZ_IS_SANDBOX=true`, and `APP_URL` in `apps/api/.env`.
+2. Start API (`pnpm dev:api`) and Web (`pnpm dev:web`).
+3. Sign in as a `CUSTOMER`, book a `PREPAID` parcel, and click **Pay Now** on `/my-parcels` or `/my-parcels/[id]`.
+4. Complete a test payment on the SSLCommerz sandbox page.
+5. Confirm redirect to `/payment/success?tran_id=...` displays `Payment Verified` and `Parcel Payment Status: PAID`.
+6. Confirm an `OPERATOR` at the origin branch can now receive the parcel (`receive-origin`), and `/admin/payments` lists the `PAID` transaction.

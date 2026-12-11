@@ -1,0 +1,552 @@
+import mongoose from "mongoose";
+import { Branch } from "../branch/branch.model.js";
+import { Parcel } from "../parcel/parcel.model.js";
+import { Payment } from "../payment/payment.model.js";
+
+type HttpError = Error & { statusCode: number };
+
+const httpError = (statusCode: number, message: string): HttpError => {
+  const err = new Error(message) as HttpError;
+  err.statusCode = statusCode;
+  return err;
+};
+
+const VALID_PARCEL_STATUSES = new Set([
+  "BOOKED",
+  "RECEIVED_AT_ORIGIN",
+  "DISPATCHED",
+  "RECEIVED_AT_DESTINATION",
+  "OUT_FOR_DELIVERY",
+  "DELIVERED",
+  "DELIVERY_FAILED",
+  "CANCELLED",
+]);
+
+const VALID_PAYMENT_MODES = new Set(["PREPAID", "COD"]);
+
+const VALID_PAYMENT_STATUSES = new Set([
+  "UNPAID",
+  "PENDING",
+  "PAID",
+  "EXPIRED",
+  "COD_PENDING",
+  "COD_COLLECTED",
+]);
+
+const parsePositiveInt = (value: unknown, fallback: number, field: string): number => {
+  if (value === undefined || value === null || value === "") return fallback;
+  const parsed = typeof value === "number" ? value : Number(value);
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    throw httpError(400, `${field} must be a positive integer`);
+  }
+  return parsed;
+};
+
+const parseDateInput = (value: unknown, field: string, endOfDay = false): Date | null => {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const raw = value.trim();
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) {
+    throw httpError(400, `${field} must be a valid date`);
+  }
+  if (endOfDay && /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    date.setUTCHours(23, 59, 59, 999);
+  }
+  return date;
+};
+
+export interface AdminParcelsQuery {
+  search?: unknown;
+  parcelStatus?: unknown;
+  status?: unknown;
+  paymentMode?: unknown;
+  paymentStatus?: unknown;
+  from?: unknown;
+  to?: unknown;
+  page?: unknown;
+  limit?: unknown;
+}
+
+export interface BranchSummary {
+  id: string;
+  name: string;
+  branchCode: string;
+  district: string;
+}
+
+export interface SafeAdminParcelDto {
+  id: string;
+  trackingId: string;
+  category: string;
+  weightKg: number;
+  paymentMode: "PREPAID" | "COD";
+  parcelStatus: string;
+  paymentStatus: string;
+  deliveryCharge: number;
+  totalPayable: number;
+  codCollectedAmount: number | null;
+  deliveryAttemptCount: number;
+  originBranch: BranchSummary | null;
+  destinationBranch: BranchSummary | null;
+  currentBranch: BranchSummary | null;
+  createdAt?: Date;
+  updatedAt?: Date;
+  deliveredAt: Date | null;
+  cancelledAt: Date | null;
+}
+
+export const AdminService = {
+  async getDashboardStats() {
+    const db = mongoose.connection.getClient().db();
+
+    const [userAgg, branchAgg, parcelAgg, paymentAgg] = await Promise.all([
+      db
+        .collection("user")
+        .aggregate([
+          {
+            $group: {
+              _id: null,
+              totalUsers: { $sum: 1 },
+              totalCustomers: {
+                $sum: { $cond: [{ $eq: ["$role", "CUSTOMER"] }, 1, 0] },
+              },
+              totalOperators: {
+                $sum: { $cond: [{ $eq: ["$role", "OPERATOR"] }, 1, 0] },
+              },
+              totalAdmins: {
+                $sum: { $cond: [{ $eq: ["$role", "ADMIN"] }, 1, 0] },
+              },
+              activeUsers: {
+                $sum: { $cond: [{ $ne: ["$status", "SUSPENDED"] }, 1, 0] },
+              },
+              suspendedUsers: {
+                $sum: { $cond: [{ $eq: ["$status", "SUSPENDED"] }, 1, 0] },
+              },
+            },
+          },
+        ])
+        .toArray(),
+
+      Branch.aggregate([
+        {
+          $group: {
+            _id: null,
+            totalBranches: { $sum: 1 },
+            activeBranches: {
+              $sum: { $cond: [{ $eq: ["$isActive", true] }, 1, 0] },
+            },
+            inactiveBranches: {
+              $sum: { $cond: [{ $ne: ["$isActive", true] }, 1, 0] },
+            },
+          },
+        },
+      ]),
+
+      Parcel.aggregate([
+        {
+          $group: {
+            _id: null,
+            totalParcels: { $sum: 1 },
+            deliveredParcels: {
+              $sum: { $cond: [{ $eq: ["$parcelStatus", "DELIVERED"] }, 1, 0] },
+            },
+            pendingParcels: {
+              $sum: { $cond: [{ $eq: ["$parcelStatus", "BOOKED"] }, 1, 0] },
+            },
+            inTransitParcels: {
+              $sum: {
+                $cond: [
+                  {
+                    $in: [
+                      "$parcelStatus",
+                      [
+                        "RECEIVED_AT_ORIGIN",
+                        "DISPATCHED",
+                        "RECEIVED_AT_DESTINATION",
+                        "OUT_FOR_DELIVERY",
+                      ],
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
+            failedDeliveries: {
+              $sum: { $cond: [{ $eq: ["$parcelStatus", "DELIVERY_FAILED"] }, 1, 0] },
+            },
+            cancelledParcels: {
+              $sum: { $cond: [{ $eq: ["$parcelStatus", "CANCELLED"] }, 1, 0] },
+            },
+            paidPrepaidParcels: {
+              $sum: {
+                $cond: [
+                  {
+                    $and: [
+                      { $eq: ["$paymentMode", "PREPAID"] },
+                      { $eq: ["$paymentStatus", "PAID"] },
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
+            unpaidPrepaidParcels: {
+              $sum: {
+                $cond: [
+                  {
+                    $and: [
+                      { $eq: ["$paymentMode", "PREPAID"] },
+                      { $ne: ["$paymentStatus", "PAID"] },
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
+            codPendingParcels: {
+              $sum: {
+                $cond: [
+                  {
+                    $and: [
+                      { $eq: ["$paymentMode", "COD"] },
+                      { $eq: ["$paymentStatus", "COD_PENDING"] },
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
+            codCollectedParcels: {
+              $sum: {
+                $cond: [
+                  {
+                    $and: [
+                      { $eq: ["$paymentMode", "COD"] },
+                      { $eq: ["$paymentStatus", "COD_COLLECTED"] },
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
+            totalCollectedCodAmount: {
+              $sum: {
+                $cond: [
+                  {
+                    $and: [
+                      { $eq: ["$paymentMode", "COD"] },
+                      { $eq: ["$paymentStatus", "COD_COLLECTED"] },
+                    ],
+                  },
+                  { $ifNull: ["$codCollectedAmount", 0] },
+                  0,
+                ],
+              },
+            },
+          },
+        },
+      ]),
+
+      Payment.aggregate([
+        {
+          $group: {
+            _id: null,
+            gatewayPaidCount: {
+              $sum: { $cond: [{ $eq: ["$status", "PAID"] }, 1, 0] },
+            },
+            gatewayPendingCount: {
+              $sum: {
+                $cond: [{ $in: ["$status", ["INITIATED", "PENDING"]] }, 1, 0],
+              },
+            },
+            gatewayFailedCount: {
+              $sum: {
+                $cond: [
+                  { $in: ["$status", ["FAILED", "CANCELLED", "EXPIRED"]] },
+                  1,
+                  0,
+                ],
+              },
+            },
+            totalPaidPrepaidAmount: {
+              $sum: {
+                $cond: [{ $eq: ["$status", "PAID"] }, "$amount", 0],
+              },
+            },
+          },
+        },
+      ]),
+    ]);
+
+    const u = userAgg[0] ?? {};
+    const b = branchAgg[0] ?? {};
+    const p = parcelAgg[0] ?? {};
+    const pay = paymentAgg[0] ?? {};
+
+    return {
+      users: {
+        total: u.totalUsers ?? 0,
+        customers: u.totalCustomers ?? 0,
+        operators: u.totalOperators ?? 0,
+        admins: u.totalAdmins ?? 0,
+        active: u.activeUsers ?? 0,
+        suspended: u.suspendedUsers ?? 0,
+      },
+      branches: {
+        total: b.totalBranches ?? 0,
+        active: b.activeBranches ?? 0,
+        inactive: b.inactiveBranches ?? 0,
+      },
+      parcels: {
+        total: p.totalParcels ?? 0,
+        delivered: p.deliveredParcels ?? 0,
+        pending: p.pendingParcels ?? 0,
+        inTransit: p.inTransitParcels ?? 0,
+        failed: p.failedDeliveries ?? 0,
+        cancelled: p.cancelledParcels ?? 0,
+      },
+      payments: {
+        paidPrepaidParcels: p.paidPrepaidParcels ?? 0,
+        unpaidPrepaidParcels: p.unpaidPrepaidParcels ?? 0,
+        codPendingParcels: p.codPendingParcels ?? 0,
+        codCollectedParcels: p.codCollectedParcels ?? 0,
+        totalCollectedCodAmount: p.totalCollectedCodAmount ?? 0,
+        gatewayPaymentsAvailable: true,
+        gatewayPaidCount: pay.gatewayPaidCount ?? 0,
+        gatewayPendingCount: pay.gatewayPendingCount ?? 0,
+        gatewayFailedCount: pay.gatewayFailedCount ?? 0,
+        totalPaidPrepaidAmount: pay.totalPaidPrepaidAmount ?? 0,
+      },
+    };
+  },
+
+  async listAdminParcels(query: AdminParcelsQuery) {
+    const filter: Record<string, unknown> = {};
+
+    const rawStatus =
+      typeof query.parcelStatus === "string" && query.parcelStatus.trim()
+        ? query.parcelStatus.trim()
+        : typeof query.status === "string" && query.status.trim()
+          ? query.status.trim()
+          : "";
+
+    if (rawStatus) {
+      if (!VALID_PARCEL_STATUSES.has(rawStatus)) {
+        throw httpError(400, "Invalid parcelStatus filter");
+      }
+      filter.parcelStatus = rawStatus;
+    }
+
+    if (typeof query.paymentMode === "string" && query.paymentMode.trim()) {
+      const mode = query.paymentMode.trim();
+      if (!VALID_PAYMENT_MODES.has(mode)) {
+        throw httpError(400, "Invalid paymentMode filter");
+      }
+      filter.paymentMode = mode;
+    }
+
+    if (typeof query.paymentStatus === "string" && query.paymentStatus.trim()) {
+      const pStatus = query.paymentStatus.trim();
+      if (!VALID_PAYMENT_STATUSES.has(pStatus)) {
+        throw httpError(400, "Invalid paymentStatus filter");
+      }
+      filter.paymentStatus = pStatus;
+    }
+
+    if (typeof query.search === "string" && query.search.trim()) {
+      const escaped = query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      filter.trackingId = { $regex: escaped, $options: "i" };
+    }
+
+    const fromDate = parseDateInput(query.from, "from");
+    const toDate = parseDateInput(query.to, "to", true);
+    if (fromDate && toDate && fromDate > toDate) {
+      throw httpError(400, "from date cannot be after to date");
+    }
+    if (fromDate || toDate) {
+      filter.createdAt = {
+        ...(fromDate ? { $gte: fromDate } : {}),
+        ...(toDate ? { $lte: toDate } : {}),
+      };
+    }
+
+    const page = parsePositiveInt(query.page, 1, "page");
+    const limit = Math.min(parsePositiveInt(query.limit, 20, "limit"), 100);
+    const skip = (page - 1) * limit;
+
+    const [total, docs] = await Promise.all([
+      Parcel.countDocuments(filter),
+      Parcel.find(filter)
+        .select(
+          "trackingId category weightKg paymentMode parcelStatus paymentStatus deliveryCharge totalPayable codCollectedAmount deliveryAttemptCount originBranchId destinationBranchId currentBranchId createdAt updatedAt deliveredAt cancelledAt"
+        )
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+    ]);
+
+    const branchIds = new Set<string>();
+    for (const doc of docs) {
+      if (doc.originBranchId) branchIds.add(String(doc.originBranchId));
+      if (doc.destinationBranchId) branchIds.add(String(doc.destinationBranchId));
+      if (doc.currentBranchId) branchIds.add(String(doc.currentBranchId));
+    }
+
+    const branchDocs =
+      branchIds.size > 0
+        ? await Branch.find({ _id: { $in: Array.from(branchIds) } })
+            .select("name branchCode district")
+            .lean()
+        : [];
+
+    const branchMap = new Map<string, BranchSummary>();
+    for (const b of branchDocs) {
+      branchMap.set(String(b._id), {
+        id: String(b._id),
+        name: b.name,
+        branchCode: b.branchCode,
+        district: b.district,
+      });
+    }
+
+    const parcels: SafeAdminParcelDto[] = docs.map((doc) => ({
+      id: String(doc._id),
+      trackingId: doc.trackingId,
+      category: doc.category,
+      weightKg: doc.weightKg,
+      paymentMode: doc.paymentMode,
+      parcelStatus: doc.parcelStatus,
+      paymentStatus: doc.paymentStatus,
+      deliveryCharge: doc.deliveryCharge,
+      totalPayable: doc.totalPayable,
+      codCollectedAmount: doc.codCollectedAmount ?? null,
+      deliveryAttemptCount: doc.deliveryAttemptCount ?? 0,
+      originBranch: branchMap.get(String(doc.originBranchId)) ?? null,
+      destinationBranch: branchMap.get(String(doc.destinationBranchId)) ?? null,
+      currentBranch: doc.currentBranchId
+        ? (branchMap.get(String(doc.currentBranchId)) ?? null)
+        : null,
+      createdAt: doc.createdAt,
+      updatedAt: doc.updatedAt,
+      deliveredAt: doc.deliveredAt ?? null,
+      cancelledAt: doc.cancelledAt ?? null,
+    }));
+
+    return {
+      parcels,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    };
+  },
+
+  async listAdminPayments(query: {
+    status?: unknown;
+    search?: unknown;
+    page?: unknown;
+    limit?: unknown;
+  }) {
+    const VALID_GATEWAY_STATUSES = new Set([
+      "INITIATED",
+      "PENDING",
+      "PAID",
+      "FAILED",
+      "CANCELLED",
+      "EXPIRED",
+    ]);
+    const filter: Record<string, unknown> = {};
+
+    if (typeof query.status === "string" && query.status.trim()) {
+      const s = query.status.trim();
+      if (!VALID_GATEWAY_STATUSES.has(s)) {
+        throw httpError(400, "Invalid payment status filter");
+      }
+      filter.status = s;
+    }
+
+    if (typeof query.search === "string" && query.search.trim()) {
+      const escaped = query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const matchingParcels = await Parcel.find({
+        trackingId: { $regex: escaped, $options: "i" },
+      })
+        .select("_id")
+        .limit(50)
+        .lean();
+      const parcelIds = matchingParcels.map((p) => p._id);
+      filter.$or = [
+        { transactionId: { $regex: escaped, $options: "i" } },
+        ...(parcelIds.length > 0 ? [{ parcelId: { $in: parcelIds } }] : []),
+      ];
+    }
+
+    const page = parsePositiveInt(query.page, 1, "page");
+    const limit = Math.min(parsePositiveInt(query.limit, 20, "limit"), 100);
+    const skip = (page - 1) * limit;
+
+    const [total, docs] = await Promise.all([
+      Payment.countDocuments(filter),
+      Payment.find(filter)
+        .select(
+          "parcelId transactionId amount currency paymentMethod gatewayName status purpose paidAt expiresAt createdAt updatedAt"
+        )
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+    ]);
+
+    const parcelIds = Array.from(new Set(docs.map((d) => String(d.parcelId))));
+    const parcels =
+      parcelIds.length > 0
+        ? await Parcel.find({ _id: { $in: parcelIds } })
+            .select("trackingId parcelStatus paymentStatus")
+            .lean()
+        : [];
+
+    const parcelMap = new Map(
+      parcels.map((p) => [
+        String(p._id),
+        {
+          id: String(p._id),
+          trackingId: p.trackingId,
+          parcelStatus: p.parcelStatus,
+          paymentStatus: p.paymentStatus,
+        },
+      ])
+    );
+
+    const payments = docs.map((d) => ({
+      id: String(d._id),
+      transactionId: d.transactionId,
+      amount: d.amount,
+      currency: d.currency,
+      paymentMethod: d.paymentMethod,
+      gatewayName: d.gatewayName,
+      status: d.status,
+      purpose: d.purpose,
+      paidAt: d.paidAt ?? null,
+      expiresAt: d.expiresAt ?? null,
+      createdAt: d.createdAt,
+      parcel: parcelMap.get(String(d.parcelId)) ?? null,
+    }));
+
+    return {
+      payments,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    };
+  },
+};
