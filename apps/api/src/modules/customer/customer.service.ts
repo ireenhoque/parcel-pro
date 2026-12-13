@@ -1,5 +1,8 @@
 import mongoose from "mongoose";
 import { ObjectId } from "mongodb";
+import { Branch } from "../branch/branch.model.js";
+import { Parcel } from "../parcel/parcel.model.js";
+import { Payment } from "../payment/payment.model.js";
 import { toSafeUser } from "../user/user.service.js";
 import type { AuthUser } from "../user/user.types.js";
 
@@ -15,6 +18,14 @@ const usersCollection = () => mongoose.connection.getClient().db().collection("u
 
 const MAX_NAME_LENGTH = 120;
 const MAX_PHONE_INPUT_LENGTH = 32;
+const RECENT_LIMIT = 5;
+
+const IN_TRANSIT_STATUSES = ["RECEIVED_AT_ORIGIN", "DISPATCHED"] as const;
+const AWAITING_DELIVERY_STATUSES = [
+  "RECEIVED_AT_DESTINATION",
+  "OUT_FOR_DELIVERY",
+  "DELIVERY_FAILED",
+] as const;
 
 const PROFILE_FIELDS = ["name", "phone"] as const;
 
@@ -165,4 +176,160 @@ export const updateCustomerProfile = async (
   }
 
   return { user: toSafeUser(updated), changedFields };
+};
+
+export interface CustomerDashboardStats {
+  totalParcels: number;
+  inTransit: number;
+  awaitingDelivery: number;
+  delivered: number;
+}
+
+export interface CustomerDashboardBranch {
+  id: string;
+  name: string;
+  branchCode: string;
+  district: string;
+  area: string;
+}
+
+export interface CustomerDashboardParcel {
+  id: string;
+  trackingId: string;
+  parcelStatus: string;
+  destinationBranch: CustomerDashboardBranch | null;
+  createdAt: Date | null;
+}
+
+export interface CustomerDashboardPayment {
+  id: string;
+  transactionId: string;
+  amount: number;
+  currency: string;
+  status: string;
+  paidAt: Date | null;
+  createdAt: Date | null;
+}
+
+export interface CustomerDashboardResult {
+  stats: CustomerDashboardStats;
+  recentParcels: CustomerDashboardParcel[];
+  recentPayments: CustomerDashboardPayment[];
+}
+
+/**
+ * Builds the customer dashboard without loading every parcel or payment into
+ * the API process. Counts are aggregated in MongoDB and only a small, safe
+ * slice of recent records is read.
+ *
+ * Status buckets intentionally do not overlap:
+ * - inTransit: moving between branches
+ * - awaitingDelivery: at destination or waiting for a (re)delivery attempt
+ * - delivered: successfully delivered
+ * BOOKED parcels contribute to the total but not to either active bucket.
+ */
+export const getCustomerDashboard = async (
+  customerId: string
+): Promise<CustomerDashboardResult> => {
+  const [statsAgg, recentParcels, recentPayments] = await Promise.all([
+    Parcel.aggregate<{
+      _id: null;
+      totalParcels: number;
+      inTransit: number;
+      awaitingDelivery: number;
+      delivered: number;
+    }>([
+      { $match: { customerId } },
+      {
+        $group: {
+          _id: null,
+          totalParcels: { $sum: 1 },
+          inTransit: {
+            $sum: {
+              $cond: [{ $in: ["$parcelStatus", IN_TRANSIT_STATUSES] }, 1, 0],
+            },
+          },
+          awaitingDelivery: {
+            $sum: {
+              $cond: [
+                { $in: ["$parcelStatus", AWAITING_DELIVERY_STATUSES] },
+                1,
+                0,
+              ],
+            },
+          },
+          delivered: {
+            $sum: { $cond: [{ $eq: ["$parcelStatus", "DELIVERED"] }, 1, 0] },
+          },
+        },
+      },
+    ]),
+    Parcel.find({ customerId })
+      .select("trackingId parcelStatus destinationBranchId createdAt")
+      .sort({ createdAt: -1 })
+      .limit(RECENT_LIMIT)
+      .lean(),
+    Payment.find({ customerId })
+      .select("transactionId amount currency status paidAt createdAt")
+      .sort({ createdAt: -1 })
+      .limit(RECENT_LIMIT)
+      .lean(),
+  ]);
+
+  const destinationIds = Array.from(
+    new Set(
+      recentParcels
+        .map((parcel) => String(parcel.destinationBranchId ?? ""))
+        .filter((id) => ObjectId.isValid(id))
+    )
+  );
+
+  const destinationBranches =
+    destinationIds.length > 0
+      ? await Branch.find({ _id: { $in: destinationIds } })
+          .select("name branchCode district area")
+          .lean()
+      : [];
+
+  const branchMap = new Map<string, CustomerDashboardBranch>(
+    destinationBranches.map((branch) => [
+      String(branch._id),
+      {
+        id: String(branch._id),
+        name: branch.name,
+        branchCode: branch.branchCode,
+        district: branch.district,
+        area: branch.area,
+      },
+    ])
+  );
+
+  const stats = statsAgg[0];
+
+  return {
+    stats: {
+      totalParcels: stats?.totalParcels ?? 0,
+      inTransit: stats?.inTransit ?? 0,
+      awaitingDelivery: stats?.awaitingDelivery ?? 0,
+      delivered: stats?.delivered ?? 0,
+    },
+    recentParcels: recentParcels.map((parcel) => ({
+      id: String(parcel._id),
+      trackingId: parcel.trackingId,
+      parcelStatus: parcel.parcelStatus,
+      destinationBranch: parcel.destinationBranchId
+        ? (branchMap.get(String(parcel.destinationBranchId)) ?? null)
+        : null,
+      createdAt: parcel.createdAt ?? null,
+    })),
+    recentPayments: recentPayments.map((payment) => ({
+      id: String(payment._id),
+      transactionId: payment.transactionId,
+      amount: payment.amount,
+      currency: payment.currency,
+      status: payment.status,
+      paidAt: payment.paidAt ?? null,
+      createdAt: payment.createdAt ?? null,
+    })),
+  };
 };

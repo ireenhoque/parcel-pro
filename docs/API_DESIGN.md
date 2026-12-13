@@ -122,7 +122,21 @@ Implementation notes:
 
 All `/api/v1/customer/*` endpoints require an active CUSTOMER session. Profile reads use the shared authenticated `/api/v1/users/me` endpoint.
 
-### 4.1 Profile (implemented)
+### 4.1 Dashboard (implemented)
+| Method | Path | Access | Description |
+|---|---|---:|---|
+| GET | `/api/v1/customer/dashboard` | CUSTOMER | Customer-scoped summary counts plus limited recent parcels/payments |
+
+The customer is derived from the authenticated session. Counts are aggregated in MongoDB and only the five most recent parcels and payments are read, so the endpoint never loads a customer's full history into memory. Status buckets are non-overlapping:
+
+- `inTransit`: `RECEIVED_AT_ORIGIN`, `DISPATCHED`
+- `awaitingDelivery`: `RECEIVED_AT_DESTINATION`, `OUT_FOR_DELIVERY`, `DELIVERY_FAILED`
+- `delivered`: `DELIVERED`
+- `BOOKED` parcels count toward `totalParcels` but not toward either active bucket.
+
+Recent parcels include a safe `id`, `trackingId`, `parcelStatus`, destination branch summary (`id`, `name`, `branchCode`, `district`, `area`), and `createdAt`. Recent payments include a safe `id`, `transactionId`, `amount`, `currency`, `status`, `paidAt`, and `createdAt`. No customer contact details, gateway secrets, or internal payment metadata are returned. The customer dashboard UI lives at `/customer`; the legacy `/customer/dashboard` path redirects to it.
+
+### 4.2 Profile (implemented)
 | Method | Path | Access | Description |
 |---|---|---:|---|
 | GET | `/api/v1/users/me` | Any active session | Get own safe profile (existing endpoint used by the customer profile page) |
@@ -130,7 +144,7 @@ All `/api/v1/customer/*` endpoints require an active CUSTOMER session. Profile r
 
 `PATCH /api/v1/customer/me` accepts only `name` and `phone`. The customer is always derived from the authenticated session; the role is re-checked server-side. Requests containing any other key (`email`, `role`, `status`, `employeeId`, `branchId`, etc.) are rejected. Names are trimmed/normalized, phone numbers are normalized to `01XXXXXXXXX`, and empty or invalid values are rejected. Successful updates are recorded in Audit Logs with changed field names only. No customer account deletion.
 
-### 4.2 Parcels (implemented - current paths)
+### 4.3 Parcels (implemented - current paths)
 | Method | Path | Access | Description |
 |---|---|---:|---|
 | POST | `/api/v1/parcels/quote` | Public (pricing estimate only) | Calculate delivery charge for active branches/weight (server-calculated) |
@@ -141,7 +155,7 @@ All `/api/v1/customer/*` endpoints require an active CUSTOMER session. Profile r
 | POST | `/api/v1/parcels/:id/cancel` | CUSTOMER | Cancel before origin branch receipt (BOOKED only) |
 | GET | `/api/v1/parcels/track/:trackingId` | Public | Public tracking lookup (safe DTO only; no private customer/staff/payment details) |
 
-### 4.3 Operator Parcel Processing (implemented)
+### 4.4 Operator Parcel Processing (implemented)
 | Method | Path | Access | Description |
 |---|---|---:|---|
 | GET | `/api/v1/parcels/operator` | OPERATOR | List parcels relevant to operator's assigned branch (server session branchId). Supports `status`, `search`, `page`, `limit` query. |
@@ -153,7 +167,7 @@ All `/api/v1/customer/*` endpoints require an active CUSTOMER session. Profile r
 | POST | `/api/v1/parcels/operator/:id/deliver` | OPERATOR | Mark delivered (OUT_FOR_DELIVERY -> DELIVERED; COD requires sufficient collected amount) |
 | POST | `/api/v1/parcels/operator/:id/fail-delivery` | OPERATOR | Record failed attempt (OUT_FOR_DELIVERY -> DELIVERY_FAILED; increments attempt count; max 3) |
 
-### 4.4 Admin Failed-Delivery Handling (minimal, implemented)
+### 4.5 Admin Failed-Delivery Handling (minimal, implemented)
 | Method | Path | Access | Description |
 |---|---|---:|---|
 | GET | `/api/v1/parcels/admin/problems` | ADMIN | List failed-delivery/problem parcels for review (paginated `page`/`limit`) |

@@ -185,6 +185,7 @@ Public tracking must never expose:
 - `customerId` is taken from server session; frontend-supplied customerId/role is ignored.
 - Delivery charge is recalculated on backend from active branches + weight; frontend quote is informational only.
 - Customers can only read/update/cancel their own parcels (ownership checked by session user id).
+- Customer dashboard summaries (`GET /api/v1/customer/dashboard`) are scoped by the session `customerId`; only aggregated counts and a limited safe slice of recent records are returned, with no other-customer data, contact details, or gateway/payment internals.
 - Edit/cancel allowed only when parcel status is `BOOKED`.
 - Branches must be active at booking/edit time; invalid IDs rejected.
 - Tracking IDs are unique and generated server-side.

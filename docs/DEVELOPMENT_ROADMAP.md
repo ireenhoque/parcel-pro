@@ -98,6 +98,7 @@ Keep server modules simple:
 - Generate Tracking ID immediately.
 - Create initial tracking history.
 - Customer profile view/update (`/customer/profile`, `PATCH /api/v1/customer/me`). (Done)
+- Customer dashboard overview with summary counts and recent records (`/customer`, `GET /api/v1/customer/dashboard`). (Done)
 - Customer parcel list/detail.
 - Customer edit before origin branch receipt.
 - Customer cancel before origin branch receipt.

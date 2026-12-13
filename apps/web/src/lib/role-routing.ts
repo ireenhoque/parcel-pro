@@ -9,7 +9,7 @@ export function isUserRole(value: unknown): value is UserRole {
 export function getDashboardPath(role: unknown): string {
   switch (role) {
     case "CUSTOMER":
-      return "/customer/dashboard";
+      return "/customer";
     case "OPERATOR":
       return "/operator/dashboard";
     case "ADMIN":

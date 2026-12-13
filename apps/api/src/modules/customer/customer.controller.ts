@@ -1,7 +1,28 @@
 import type { NextFunction, Request, Response } from "express";
 import { commitAudit, userProfileUpdatedEvent } from "../audit/audit.events.js";
 import type { AuthUser } from "../user/user.types.js";
-import { updateCustomerProfile } from "./customer.service.js";
+import {
+  getCustomerDashboard,
+  updateCustomerProfile,
+} from "./customer.service.js";
+
+const getDashboard = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const actor = res.locals.user as AuthUser;
+    const data = await getCustomerDashboard(actor.id);
+    res.status(200).json({
+      success: true,
+      message: "Customer dashboard retrieved successfully",
+      data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
 
 const updateMyProfile = async (
   req: Request,
@@ -34,5 +55,6 @@ const updateMyProfile = async (
 };
 
 export const CustomerController = {
+  getDashboard,
   updateMyProfile,
 };

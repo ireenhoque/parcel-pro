@@ -23,7 +23,7 @@ export function Navbar() {
   const roleLinks =
     role === "CUSTOMER"
       ? [
-          { label: "Dashboard", href: "/customer/dashboard" },
+          { label: "Dashboard", href: "/customer" },
           { label: "Book Parcel", href: "/book-parcel" },
           { label: "My Parcels", href: "/my-parcels" },
         ]

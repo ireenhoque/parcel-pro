@@ -193,6 +193,45 @@ export type PaginatedPaymentsResponse = {
   pagination: PaginationMeta;
 };
 
+export type CustomerDashboardStats = {
+  totalParcels: number;
+  inTransit: number;
+  awaitingDelivery: number;
+  delivered: number;
+};
+
+export type CustomerDashboardBranch = {
+  id: string;
+  name: string;
+  branchCode: string;
+  district: string;
+  area: string;
+};
+
+export type CustomerDashboardParcel = {
+  id: string;
+  trackingId: string;
+  parcelStatus: string;
+  destinationBranch: CustomerDashboardBranch | null;
+  createdAt: string | null;
+};
+
+export type CustomerDashboardPayment = {
+  id: string;
+  transactionId: string;
+  amount: number;
+  currency: string;
+  status: GatewayPayment["status"];
+  paidAt: string | null;
+  createdAt: string | null;
+};
+
+export type CustomerDashboardResponse = {
+  stats: CustomerDashboardStats;
+  recentParcels: CustomerDashboardParcel[];
+  recentPayments: CustomerDashboardPayment[];
+};
+
 export type PaymentLookupResponse = {
   payment: {
     id: string;
