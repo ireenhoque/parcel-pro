@@ -120,15 +120,15 @@ Implementation notes:
 
 ## 4. Customer Endpoints (`/api/v1/customer`)
 
-All require active CUSTOMER session.
+All `/api/v1/customer/*` endpoints require an active CUSTOMER session. Profile reads use the shared authenticated `/api/v1/users/me` endpoint.
 
-### 4.1 Profile
+### 4.1 Profile (implemented)
 | Method | Path | Access | Description |
 |---|---|---:|---|
-| GET | `/api/v1/customer/me` | CUSTOMER | Get own profile |
-| PATCH | `/api/v1/customer/me` | CUSTOMER | Update own profile (name/phone etc.) |
+| GET | `/api/v1/users/me` | Any active session | Get own safe profile (existing endpoint used by the customer profile page) |
+| PATCH | `/api/v1/customer/me` | CUSTOMER | Update own name/phone |
 
-No customer account deletion.
+`PATCH /api/v1/customer/me` accepts only `name` and `phone`. The customer is always derived from the authenticated session; the role is re-checked server-side. Requests containing any other key (`email`, `role`, `status`, `employeeId`, `branchId`, etc.) are rejected. Names are trimmed/normalized, phone numbers are normalized to `01XXXXXXXXX`, and empty or invalid values are rejected. Successful updates are recorded in Audit Logs with changed field names only. No customer account deletion.
 
 ### 4.2 Parcels (implemented - current paths)
 | Method | Path | Access | Description |
@@ -308,7 +308,7 @@ All require active ADMIN session.
 
 Implemented:
 - Branch public reads and admin management (`/api/v1/branches*`), including paginated `/api/v1/branches/admin`.
-- Auth foundation (Better Auth `/api/auth/*`), role/status/branch management (`/api/v1/users*`).
+- Auth foundation (Better Auth `/api/auth/*`), role/status/branch management (`/api/v1/users*`), and customer self-service profile updates (`PATCH /api/v1/customer/me`).
 - Parcel booking, quote, public tracking, customer/operator/admin workflows (`/api/v1/parcels*`), including paginated list endpoints (`mine`, `operator`, `admin/problems`).
 - Admin stats, parcel oversight, payment oversight (`/api/v1/admin/payments`), pricing configuration (`/api/v1/admin/*`), and read-only audit logs (`/api/v1/admin/audit-logs`).
 - SSLCommerz sandbox payment initiation, callback, IPN, and server-side validation (`/api/v1/payments/*`).

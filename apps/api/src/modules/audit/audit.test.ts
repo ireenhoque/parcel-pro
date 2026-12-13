@@ -165,6 +165,7 @@ describe("audit filters", () => {
       "USER_SUSPENDED",
       "USER_REACTIVATED",
       "USER_BRANCH_REASSIGNED",
+      "USER_PROFILE_UPDATED",
       "BRANCH_CREATED",
       "BRANCH_UPDATED",
       "BRANCH_ACTIVATED",

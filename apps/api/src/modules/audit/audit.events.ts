@@ -102,6 +102,23 @@ export const userBranchReassignedEvent = (
   },
 });
 
+/**
+ * Customer self-service profile update. Only the changed field names are
+ * recorded; the new name and phone values are intentionally not stored.
+ */
+export const userProfileUpdatedEvent = (
+  target: AuditUserLike,
+  changedFields: string[]
+): AuditEvent => ({
+  action: "USER_PROFILE_UPDATED",
+  entityType: "USER",
+  entityId: userId(target),
+  description: "Updated own customer profile",
+  metadata: {
+    changedFields: changedFields.join(", ") || "none",
+  },
+});
+
 interface AuditBranchLike {
   _id?: unknown;
   id?: string;

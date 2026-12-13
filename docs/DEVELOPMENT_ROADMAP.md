@@ -97,6 +97,7 @@ Keep server modules simple:
 - Parcel booking API/UI.
 - Generate Tracking ID immediately.
 - Create initial tracking history.
+- Customer profile view/update (`/customer/profile`, `PATCH /api/v1/customer/me`). (Done)
 - Customer parcel list/detail.
 - Customer edit before origin branch receipt.
 - Customer cancel before origin branch receipt.

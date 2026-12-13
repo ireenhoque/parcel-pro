@@ -16,6 +16,7 @@ import {
   ScrollText,
   Search,
   TriangleAlert,
+  UserRound,
   Users,
   X,
 } from "lucide-react";
@@ -35,6 +36,7 @@ export type DashboardIconName =
   | "users"
   | "pricing"
   | "audit"
+  | "profile"
   | "alert";
 
 export interface DashboardNavItem {
@@ -53,6 +55,7 @@ const ICONS: Record<DashboardIconName, React.ComponentType<{ className?: string 
   users: Users,
   pricing: BadgeDollarSign,
   audit: ScrollText,
+  profile: UserRound,
   alert: TriangleAlert,
 };
 
@@ -61,6 +64,7 @@ export const CUSTOMER_NAV_ITEMS: DashboardNavItem[] = [
   { label: "Book Parcel", href: "/book-parcel", icon: "book" },
   { label: "My Parcels", href: "/my-parcels", icon: "parcels" },
   { label: "Track Parcel", href: "/track", icon: "track" },
+  { label: "Profile", href: "/customer/profile", icon: "profile" },
 ];
 
 export const OPERATOR_NAV_ITEMS: DashboardNavItem[] = [

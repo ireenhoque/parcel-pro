@@ -17,7 +17,7 @@ const httpError = (statusCode: number, message: string): HttpError => {
 const usersCollection = () => mongoose.connection.getClient().db().collection("user");
 const sessionsCollection = () => mongoose.connection.getClient().db().collection("session");
 
-const toSafeUser = (user: Record<string, unknown>): AuthUser => ({
+export const toSafeUser = (user: Record<string, unknown>): AuthUser => ({
   id: String(user._id),
   name: String(user.name ?? ""),
   email: String(user.email ?? ""),

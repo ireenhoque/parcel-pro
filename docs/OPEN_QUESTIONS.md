@@ -38,6 +38,7 @@ This document records the original client requirements and the decisions made du
 | 8 | Branch reassignment | Admin can change operator branch assignments. |
 | 9 | Suspension behavior | Suspended users cannot access protected resources (immediate denial on server-side session/auth checks). |
 | 10 | Customer deletion/deactivation | No customer account deletion. |
+| 11 | Customer profile editing | Customers can update only `name` and `phone`. Email is read-only; `role`, `status`, `employeeId`, and `branchId` remain server-managed and are rejected on the customer endpoint. |
 | 11 | Duplicate phone numbers | Operator phone must be unique. (Customer phone uniqueness not required.) |
 
 ### 3. Branches & Geography

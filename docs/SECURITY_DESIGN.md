@@ -147,6 +147,8 @@ Public tracking must never expose:
 - Validate ObjectIds, enums, phone, weight (max 30 kg), and amounts (integer BDT).
 - Do not pass raw user query objects directly to MongoDB.
 - Use explicit field mapping to prevent mass assignment (role/status/branchId cannot be set by public users).
+- Customer profile updates (`PATCH /api/v1/customer/me`) accept only `name` and `phone`. The user id comes from the authenticated session, the role is re-checked in the database, and any other key (including `email`, `role`, `status`, `employeeId`, or `branchId`) is rejected. Email changes use a separate flow and are read-only on the profile page.
+- Customer profile updates are audited with changed field names only; updated name/phone values are not written to audit metadata.
 - Basic rate limiting (implemented with `express-rate-limit`):
   - auth endpoints (`/api/auth/*`, skipping passive `GET /get-session`, configurable via `AUTH_RATE_LIMIT_*`)
   - public tracking endpoint (`/api/v1/parcels/track/:trackingId`, configurable via `TRACK_RATE_LIMIT_*`)

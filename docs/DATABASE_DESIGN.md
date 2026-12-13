@@ -266,7 +266,7 @@ Needed because admin can configure pricing.
 | `actorUserId` | String | no | Authenticated actor id; `null` for system events. |
 | `actorName` | String | no | Resolved actor name or system source. |
 | `actorRole` | String | yes | `CUSTOMER`, `OPERATOR`, `ADMIN`, or `SYSTEM`. |
-| `action` | String | yes | e.g. `USER_SUSPENDED`, `BRANCH_UPDATED`, `PARCEL_CANCELLED`, `PAYMENT_COMPLETED`. |
+| `action` | String | yes | e.g. `USER_SUSPENDED`, `USER_PROFILE_UPDATED`, `BRANCH_UPDATED`, `PARCEL_CANCELLED`, `PAYMENT_COMPLETED`. |
 | `entityType` | String | yes | `USER`, `BRANCH`, `PRICING`, `PARCEL`, or `PAYMENT`. |
 | `entityId` | String | yes | Target identifier. |
 | `description` | String | yes | Short safe summary. |
