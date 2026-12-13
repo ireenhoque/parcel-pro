@@ -102,8 +102,8 @@ This document records the original client requirements and the decisions made du
 | # | Question | Decision |
 |---:|---|---|
 | 44 | Dashboard KPIs | Basic dashboard statistics. |
-| 45 | Export | CSV export. |
-| 46 | Audit logs | Backend audit logs only. |
+| 45 | Export | Admin-only filter-aware CSV exports for parcels, payments, and users. |
+| 46 | Audit logs | Admin-only append-only backend audit logs with a read-only admin view. |
 
 ### 10. Technical / Deployment
 | # | Question | Decision |

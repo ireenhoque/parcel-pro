@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import {
+  BadgeDollarSign,
   Building2,
   ClipboardList,
   CreditCard,
@@ -12,6 +13,7 @@ import {
   Menu,
   Package,
   PackagePlus,
+  ScrollText,
   Search,
   TriangleAlert,
   Users,
@@ -31,6 +33,8 @@ export type DashboardIconName =
   | "track"
   | "branch"
   | "users"
+  | "pricing"
+  | "audit"
   | "alert";
 
 export interface DashboardNavItem {
@@ -47,6 +51,8 @@ const ICONS: Record<DashboardIconName, React.ComponentType<{ className?: string 
   track: Search,
   branch: Building2,
   users: Users,
+  pricing: BadgeDollarSign,
+  audit: ScrollText,
   alert: TriangleAlert,
 };
 
@@ -67,9 +73,11 @@ export const ADMIN_NAV_ITEMS: DashboardNavItem[] = [
   { label: "Dashboard", href: "/admin/dashboard", icon: "dashboard" },
   { label: "Users", href: "/admin/users", icon: "users" },
   { label: "Branches", href: "/admin/branches", icon: "branch" },
+  { label: "Pricing", href: "/admin/pricing", icon: "pricing" },
   { label: "Parcels", href: "/admin/parcels", icon: "parcels" },
   { label: "Payments", href: "/admin/payments", icon: "payments" },
   { label: "Failed Deliveries", href: "/admin/failed-parcels", icon: "alert" },
+  { label: "Audit Logs", href: "/admin/audit-logs", icon: "audit" },
 ];
 
 interface DashboardShellProps {

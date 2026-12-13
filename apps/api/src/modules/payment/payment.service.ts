@@ -328,6 +328,11 @@ export const PaymentService = {
         alreadyProcessed: true,
         tranId,
         parcelId: String(payment.parcelId),
+        paymentId: String(payment._id),
+        transactionId: payment.transactionId,
+        amount: payment.amount,
+        currency: payment.currency,
+        paymentMethod: payment.paymentMethod,
       };
     }
 
@@ -341,6 +346,11 @@ export const PaymentService = {
         alreadyProcessed: true,
         tranId,
         parcelId: String(payment.parcelId),
+        paymentId: String(payment._id),
+        transactionId: payment.transactionId,
+        amount: payment.amount,
+        currency: payment.currency,
+        paymentMethod: payment.paymentMethod,
       };
     }
 
@@ -460,6 +470,11 @@ export const PaymentService = {
           alreadyProcessed: true,
           tranId,
           parcelId: String(payment.parcelId),
+          paymentId: String(reloaded._id),
+          transactionId: reloaded.transactionId,
+          amount: reloaded.amount,
+          currency: reloaded.currency,
+          paymentMethod: reloaded.paymentMethod,
         };
       }
       return {
@@ -476,6 +491,12 @@ export const PaymentService = {
       alreadyProcessed: false,
       tranId,
       parcelId: String(payment.parcelId),
+      paymentId: String(locked._id),
+      transactionId: locked.transactionId,
+      amount: locked.amount,
+      currency: locked.currency,
+      paymentMethod: locked.paymentMethod,
+      trackingId: parcel.trackingId,
     };
   },
 
@@ -499,7 +520,17 @@ export const PaymentService = {
 
     if (payment.status === "PAID") {
       await syncParcelAfterVerifiedPayment(payment);
-      return { outcome: "PAID" as const, found: true, tranId };
+      return {
+        outcome: "PAID" as const,
+        found: true,
+        tranId,
+        paymentId: String(payment._id),
+        transactionId: payment.transactionId,
+        parcelId: String(payment.parcelId),
+        amount: payment.amount,
+        currency: payment.currency,
+        paymentMethod: payment.paymentMethod,
+      };
     }
 
     const reason =
@@ -508,7 +539,7 @@ export const PaymentService = {
         ? "Customer cancelled payment at gateway"
         : "Payment failed at gateway");
 
-    await Payment.findOneAndUpdate(
+    const updated = await Payment.findOneAndUpdate(
       { _id: payment._id, status: { $in: ["INITIATED", "PENDING"] } },
       {
         $set: {
@@ -516,10 +547,25 @@ export const PaymentService = {
           failureReason: reason,
           gatewayResponse: { status: targetStatus, error: reason },
         },
-      }
+      },
+      { new: true }
     );
 
-    return { outcome: targetStatus, found: true, tranId };
+    const finalStatus = updated?.status ?? payment.status;
+
+    return {
+      outcome: finalStatus,
+      found: true,
+      changed: Boolean(updated),
+      tranId,
+      paymentId: String(payment._id),
+      transactionId: payment.transactionId,
+      parcelId: String(payment.parcelId),
+      amount: payment.amount,
+      currency: payment.currency,
+      paymentMethod: payment.paymentMethod,
+      reason,
+    };
   },
 
   async listMyPayments(

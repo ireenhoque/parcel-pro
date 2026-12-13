@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Building2, Plus, Power, Search, Users, X } from "lucide-react";
+import { Building2, Download, Plus, Power, Search, Users, X } from "lucide-react";
 
 import { RequireRole } from "@/components/auth/require-role";
 import {
@@ -17,7 +17,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { apiRequest } from "@/lib/api";
+import { apiDownload, apiRequest, csvDownloadFilename } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
 import type {
   Branch,
@@ -68,6 +68,7 @@ function AdminUsersContent() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState<CreateOperatorForm>(EMPTY_FORM);
@@ -179,6 +180,29 @@ function AdminUsersContent() {
     setRoleFilter("");
     setStatusFilter("");
     setPage(1);
+  };
+
+  const handleExport = async () => {
+    setExporting(true);
+    setError(null);
+    setSuccess(null);
+
+    try {
+      const params = new URLSearchParams();
+      if (appliedSearch) params.set("search", appliedSearch);
+      if (roleFilter) params.set("role", roleFilter);
+      if (statusFilter) params.set("status", statusFilter);
+
+      const query = params.toString();
+      await apiDownload(
+        `/api/v1/users/export${query ? `?${query}` : ""}`,
+        csvDownloadFilename("users")
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to export users");
+    } finally {
+      setExporting(false);
+    }
   };
 
   const handleCreateOperator = async (e: React.FormEvent) => {
@@ -305,15 +329,25 @@ function AdminUsersContent() {
               View users, create operator accounts, manage account status, and reassign operator branches.
             </p>
           </div>
-          <Button
-            onClick={() => {
-              setCreateOpen((prev) => !prev);
-              setFormError(null);
-            }}
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Create Operator
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              onClick={() => void handleExport()}
+              disabled={exporting}
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              {exporting ? "Exporting..." : "Download CSV"}
+            </Button>
+            <Button
+              onClick={() => {
+                setCreateOpen((prev) => !prev);
+                setFormError(null);
+              }}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Create Operator
+            </Button>
+          </div>
         </div>
 
         {success ? (

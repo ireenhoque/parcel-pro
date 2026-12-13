@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { ExternalLink, Package, Search } from "lucide-react";
+import { ExternalLink, Download, Package, Search } from "lucide-react";
 
 import { RequireRole } from "@/components/auth/require-role";
 import {
@@ -12,7 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { apiRequest } from "@/lib/api";
+import { apiDownload, apiRequest, csvDownloadFilename } from "@/lib/api";
 import type {
   AdminParcel,
   PaginatedAdminParcelsResponse,
@@ -62,6 +62,7 @@ function AdminParcelsContent() {
 
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   const fetchParcels = useCallback(
     async (opts: {
@@ -145,6 +146,31 @@ function AdminParcelsContent() {
     setPage(1);
   };
 
+  const handleExport = async () => {
+    setExporting(true);
+    setError(null);
+
+    try {
+      const params = new URLSearchParams();
+      if (appliedSearch) params.set("search", appliedSearch);
+      if (parcelStatus) params.set("parcelStatus", parcelStatus);
+      if (paymentMode) params.set("paymentMode", paymentMode);
+      if (paymentStatus) params.set("paymentStatus", paymentStatus);
+      if (fromDate) params.set("from", fromDate);
+      if (toDate) params.set("to", toDate);
+
+      const query = params.toString();
+      await apiDownload(
+        `/api/v1/admin/parcels/export${query ? `?${query}` : ""}`,
+        csvDownloadFilename("parcels")
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to export parcels");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <DashboardShell role="ADMIN" navItems={ADMIN_NAV_ITEMS}>
       <div className="space-y-6">
@@ -160,9 +186,19 @@ function AdminParcelsContent() {
               Search and filter system parcels by tracking ID, status, payment mode, and date range.
             </p>
           </div>
-          <Button variant="outline" asChild>
-            <Link href="/admin/failed-parcels">Review failed deliveries</Link>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              onClick={() => void handleExport()}
+              disabled={exporting}
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              {exporting ? "Exporting..." : "Download CSV"}
+            </Button>
+            <Button variant="outline" asChild>
+              <Link href="/admin/failed-parcels">Review failed deliveries</Link>
+            </Button>
+          </div>
         </div>
 
         {error ? (

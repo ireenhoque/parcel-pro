@@ -215,7 +215,7 @@ Required collection. **Append-only**.
 | `parcelId` | ObjectId ref `parcels` | yes | |
 | `trackingId` | String | yes | Denormalized for tracking lookup. |
 | `status` | String | yes | Parcel status at event. |
-| `note` | String | no | Public-safe note. Internal details must not be exposed publicly. |
+| `note` | String | no | Internal-only note (operator/admin details). Public tracking never returns it; the public timeline uses a status-derived safe label instead. |
 | `location` | String | yes | Branch/location label. |
 | `branchId` | ObjectId ref `branches` | no | Related branch. |
 | `actorUserId` | String | no | Internal only (`authUserId`). Never public. |
@@ -258,25 +258,34 @@ Needed because admin can configure pricing.
 - Dhaka-to-Dhaka applies when both origin and destination districts are `Dhaka`.
 - Save calculated delivery charge on parcel when booking.
 
-## 9. Collection: `audit_logs` (Minimal, Backend Only)
-
-Needed because backend audit logs were decided.
+## 9. Collection: `audit_logs` (Append-Only, Backend Only)
 
 | Field | Type | Required | Notes |
 |---|---|---:|---|
 | `_id` | ObjectId | yes | |
-| `actorUserId` | String | no | `authUserId`. |
-| `actorRole` | String | no | |
-| `action` | String | yes | e.g. `USER_SUSPENDED`, `BRANCH_UPDATED`, `PARCEL_CANCELLED`. |
-| `entityType` | String | yes | e.g. `USER`, `BRANCH`, `PARCEL`, `PAYMENT`. |
-| `entityId` | String | yes | |
-| `summary` | String | no | Short safe summary. |
-| `meta` | Object | no | Sanitized metadata (no secrets). |
+| `actorUserId` | String | no | Authenticated actor id; `null` for system events. |
+| `actorName` | String | no | Resolved actor name or system source. |
+| `actorRole` | String | yes | `CUSTOMER`, `OPERATOR`, `ADMIN`, or `SYSTEM`. |
+| `action` | String | yes | e.g. `USER_SUSPENDED`, `BRANCH_UPDATED`, `PARCEL_CANCELLED`, `PAYMENT_COMPLETED`. |
+| `entityType` | String | yes | `USER`, `BRANCH`, `PRICING`, `PARCEL`, or `PAYMENT`. |
+| `entityId` | String | yes | Target identifier. |
+| `description` | String | yes | Short safe summary. |
+| `metadata` | Object | no | Flat, sanitized metadata (no secrets, no nested request bodies). |
+| `ipAddress` | String | no | Validated IP when reliably available. |
+| `eventKey` | String | no | Internal idempotency key for retried gateway callbacks; never exposed. |
 | `createdAt` | Date | yes | Append-only. |
 
 ### Indexes
+- `createdAt + _id` (chronological listing).
+- `actorUserId + createdAt`.
+- `action + createdAt`.
 - `entityType + entityId + createdAt`.
-- `createdAt`.
+- Unique sparse `eventKey` (duplicate callback suppression).
+
+### Notes
+- Records are created only through `audit.service.ts`; there are no update or delete endpoints.
+- Metadata is allow-listed and secret-looking keys are dropped.
+
 
 ## 10. Relationships (Simple)
 

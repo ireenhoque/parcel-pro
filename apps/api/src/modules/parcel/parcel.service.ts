@@ -6,6 +6,7 @@ import { recoverUnsyncedPaidPaymentForParcel } from "../payment/payment.service.
 import { PricingService } from "../pricing/pricing.service.js";
 import { Parcel } from "./parcel.model.js";
 import { TrackingHistory } from "./tracking-history.model.js";
+import { toPublicTrackingTimeline } from "./public-tracking.js";
 import type { IParcel, ContactInfo, ParcelCategory, PaymentMode } from "./parcel.interface.js";
 import type { AuthUser } from "../user/user.types.js";
 
@@ -733,7 +734,10 @@ export const ParcelService = {
       Branch.findById(parcel.originBranchId).select("name district area").lean(),
       Branch.findById(parcel.destinationBranchId).select("name district area").lean(),
       parcel.currentBranchId ? Branch.findById(parcel.currentBranchId).select("name district area").lean() : Promise.resolve(null),
-      TrackingHistory.find({ trackingId: parcel.trackingId, isPublic: true }).sort({ createdAt: 1 }).select("status note location createdAt").lean(),
+      TrackingHistory.find({ trackingId: parcel.trackingId, isPublic: true })
+        .sort({ createdAt: 1 })
+        .select("status location createdAt")
+        .lean(),
     ]);
 
     return {
@@ -746,7 +750,7 @@ export const ParcelService = {
       originBranch: origin ? { name: origin.name, district: origin.district, area: origin.area } : null,
       destinationBranch: destination ? { name: destination.name, district: destination.district, area: destination.area } : null,
       currentBranch: current ? { name: current.name, district: current.district, area: current.area } : null,
-      timeline: history.map((h) => ({ status: h.status, note: h.note ?? "", location: h.location, timestamp: h.createdAt })),
+      timeline: toPublicTrackingTimeline(history),
     };
   },
 

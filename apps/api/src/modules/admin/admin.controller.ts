@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
+import { sendCsvExport } from "../../lib/csv-response.js";
 import { AdminService } from "./admin.service.js";
 
 const getStats = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -48,8 +49,44 @@ const listPayments = async (
   }
 };
 
+const exportParcels = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const plan = await AdminService.prepareAdminParcelExport(req.query);
+    await sendCsvExport(res, plan, "parcels");
+  } catch (error) {
+    if (res.headersSent) {
+      res.destroy();
+      return;
+    }
+    next(error);
+  }
+};
+
+const exportPayments = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const plan = await AdminService.prepareAdminPaymentExport(req.query);
+    await sendCsvExport(res, plan, "payments");
+  } catch (error) {
+    if (res.headersSent) {
+      res.destroy();
+      return;
+    }
+    next(error);
+  }
+};
+
 export const AdminController = {
   getStats,
   listParcels,
   listPayments,
+  exportParcels,
+  exportPayments,
 };

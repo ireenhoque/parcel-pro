@@ -1,7 +1,9 @@
 import mongoose from "mongoose";
 import { ObjectId } from "mongodb";
 import { getAuth } from "../../lib/auth.js";
+import type { CsvExportPlan } from "../../lib/csv.js";
 import { Branch } from "../branch/branch.model.js";
+import { USER_CSV_HEADERS, toUserCsvRow } from "./user-csv.js";
 import type { AccountStatus, AuthUser, UserRole } from "./user.types.js";
 
 type HttpError = Error & { statusCode: number };
@@ -159,7 +161,9 @@ export const createStaffUser = async (input: CreateStaffInput): Promise<AuthUser
   return toSafeUser(user);
 };
 
-export const listUsers = async (query: ListUsersQuery): Promise<PaginatedUsers> => {
+export const buildUserFilter = (
+  query: ListUsersQuery
+): Record<string, unknown> => {
   const filter: Record<string, unknown> = {};
 
   if (typeof query.role === "string" && query.role.trim().length > 0) {
@@ -183,6 +187,12 @@ export const listUsers = async (query: ListUsersQuery): Promise<PaginatedUsers> 
     const regex = { $regex: escaped, $options: "i" };
     filter.$or = [{ name: regex }, { email: regex }, { phone: regex }, { employeeId: regex }];
   }
+
+  return filter;
+};
+
+export const listUsers = async (query: ListUsersQuery): Promise<PaginatedUsers> => {
+  const filter = buildUserFilter(query);
 
   const page = parsePositiveInt(query.page, 1, "page");
   const limit = Math.min(parsePositiveInt(query.limit, 20, "limit"), 100);
@@ -221,6 +231,83 @@ export const listUsers = async (query: ListUsersQuery): Promise<PaginatedUsers> 
     },
   };
 };
+
+const EXPORT_BATCH_SIZE = 500;
+
+const loadBranchLabels = async (ids: string[]): Promise<Map<string, string>> => {
+  const unique = Array.from(new Set(ids.filter((id) => ObjectId.isValid(id))));
+  if (unique.length === 0) return new Map();
+
+  const docs = await Branch.find({ _id: { $in: unique } })
+    .select("name branchCode")
+    .lean();
+
+  return new Map(
+    docs.map((branch) => [
+      String(branch._id),
+      `${branch.name} (${branch.branchCode})`,
+    ])
+  );
+};
+
+async function* buildUserCsvBatches(
+  filter: Record<string, unknown>
+): AsyncGenerator<readonly (readonly unknown[])[]> {
+  let lastId: unknown = null;
+
+  for (;;) {
+    const query = lastId ? { ...filter, _id: { $lt: lastId } } : filter;
+    const docs = await usersCollection()
+      .find(query, {
+        projection: {
+          _id: 1,
+          name: 1,
+          email: 1,
+          role: 1,
+          phone: 1,
+          employeeId: 1,
+          branchId: 1,
+          status: 1,
+          createdAt: 1,
+        },
+      })
+      .sort({ _id: -1 })
+      .limit(EXPORT_BATCH_SIZE)
+      .toArray();
+
+    if (docs.length === 0) return;
+
+    lastId = docs[docs.length - 1]._id;
+
+    const branchMap = await loadBranchLabels(
+      docs.map((user) => String(user.branchId ?? ""))
+    );
+
+    yield docs.map((user) => {
+      const branchId = user.branchId ? String(user.branchId) : "";
+
+      return toUserCsvRow({
+        name: String(user.name ?? ""),
+        email: String(user.email ?? ""),
+        role: String(user.role ?? "CUSTOMER"),
+        status: String(user.status ?? "ACTIVE"),
+        phone: user.phone ? String(user.phone) : "",
+        employeeId: user.employeeId ? String(user.employeeId) : "",
+        branch: branchId ? (branchMap.get(branchId) ?? branchId) : "",
+        createdAt: (user.createdAt as Date | undefined) ?? null,
+      });
+    });
+
+    if (docs.length < EXPORT_BATCH_SIZE) return;
+  }
+}
+
+export const prepareUsersExport = async (
+  query: ListUsersQuery
+): Promise<CsvExportPlan> => ({
+  headers: USER_CSV_HEADERS,
+  batches: buildUserCsvBatches(buildUserFilter(query)),
+});
 
 export const reassignOperatorBranch = async (
   targetId: string,

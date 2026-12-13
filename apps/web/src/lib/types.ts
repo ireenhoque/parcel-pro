@@ -11,6 +11,17 @@ export type Branch = {
   updatedAt?: string;
 };
 
+export type PricingConfig = {
+  name: string;
+  isActive: boolean;
+  dhakaSameCityBaseCharge: number;
+  outsideDhakaBaseCharge: number;
+  baseWeightKg: number;
+  extraPerKgOrPartial: number;
+  maxWeightKg: number;
+  currency: "BDT";
+};
+
 
 export type Parcel = {
   _id: string;
@@ -228,5 +239,24 @@ export type AdminPayment = {
 
 export type PaginatedAdminPaymentsResponse = {
   payments: AdminPayment[];
+  pagination: PaginationMeta;
+};
+
+export type AuditLogEntry = {
+  id: string;
+  actorUserId: string | null;
+  actorName: string | null;
+  actorRole: "CUSTOMER" | "OPERATOR" | "ADMIN" | "SYSTEM";
+  action: string;
+  entityType: string;
+  entityId: string;
+  description: string;
+  metadata: Record<string, string | number | boolean | null>;
+  ipAddress: string | null;
+  createdAt?: string | null;
+};
+
+export type PaginatedAuditLogsResponse = {
+  logs: AuditLogEntry[];
   pagination: PaginationMeta;
 };

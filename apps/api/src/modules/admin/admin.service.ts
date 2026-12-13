@@ -1,7 +1,15 @@
 import mongoose from "mongoose";
+import { ObjectId } from "mongodb";
+import type { CsvExportPlan } from "../../lib/csv.js";
 import { Branch } from "../branch/branch.model.js";
 import { Parcel } from "../parcel/parcel.model.js";
 import { Payment } from "../payment/payment.model.js";
+import {
+  ADMIN_PARCEL_CSV_HEADERS,
+  ADMIN_PAYMENT_CSV_HEADERS,
+  toAdminParcelCsvRow,
+  toAdminPaymentCsvRow,
+} from "./admin-csv.js";
 
 type HttpError = Error & { statusCode: number };
 
@@ -32,6 +40,69 @@ const VALID_PAYMENT_STATUSES = new Set([
   "COD_PENDING",
   "COD_COLLECTED",
 ]);
+
+const VALID_GATEWAY_STATUSES = new Set([
+  "INITIATED",
+  "PENDING",
+  "PAID",
+  "FAILED",
+  "CANCELLED",
+  "EXPIRED",
+]);
+
+const EXPORT_BATCH_SIZE = 500;
+
+const usersCollection = () => mongoose.connection.getClient().db().collection("user");
+
+const branchLabel = (
+  branch: { name?: string; branchCode?: string } | undefined
+): string =>
+  branch?.name
+    ? `${branch.name}${branch.branchCode ? ` (${branch.branchCode})` : ""}`
+    : "";
+
+const loadBranchMap = async (
+  ids: Iterable<string>
+): Promise<Map<string, { name: string; branchCode: string }>> => {
+  const unique = Array.from(new Set(Array.from(ids).filter((id) => ObjectId.isValid(id))));
+  if (unique.length === 0) return new Map();
+
+  const docs = await Branch.find({ _id: { $in: unique } })
+    .select("name branchCode")
+    .lean();
+
+  return new Map(
+    docs.map((branch) => [
+      String(branch._id),
+      { name: branch.name, branchCode: branch.branchCode },
+    ])
+  );
+};
+
+const loadCustomerMap = async (
+  ids: Iterable<string>
+): Promise<Map<string, { name: string; email: string; phone: string }>> => {
+  const unique = Array.from(new Set(Array.from(ids).filter((id) => ObjectId.isValid(id))));
+  if (unique.length === 0) return new Map();
+
+  const docs = await usersCollection()
+    .find(
+      { _id: { $in: unique.map((id) => new ObjectId(id)) } },
+      { projection: { _id: 1, name: 1, email: 1, phone: 1 } }
+    )
+    .toArray();
+
+  return new Map(
+    docs.map((user) => [
+      String(user._id),
+      {
+        name: String(user.name ?? ""),
+        email: String(user.email ?? ""),
+        phone: String(user.phone ?? ""),
+      },
+    ])
+  );
+};
 
 const parsePositiveInt = (value: unknown, fallback: number, field: string): number => {
   if (value === undefined || value === null || value === "") return fallback;
@@ -67,6 +138,13 @@ export interface AdminParcelsQuery {
   limit?: unknown;
 }
 
+export interface AdminPaymentsQuery {
+  status?: unknown;
+  search?: unknown;
+  page?: unknown;
+  limit?: unknown;
+}
+
 export interface BranchSummary {
   id: string;
   name: string;
@@ -93,6 +171,215 @@ export interface SafeAdminParcelDto {
   updatedAt?: Date;
   deliveredAt: Date | null;
   cancelledAt: Date | null;
+}
+
+export const buildAdminParcelFilter = (
+  query: AdminParcelsQuery
+): Record<string, unknown> => {
+  const filter: Record<string, unknown> = {};
+
+  const rawStatus =
+    typeof query.parcelStatus === "string" && query.parcelStatus.trim()
+      ? query.parcelStatus.trim()
+      : typeof query.status === "string" && query.status.trim()
+        ? query.status.trim()
+        : "";
+
+  if (rawStatus) {
+    if (!VALID_PARCEL_STATUSES.has(rawStatus)) {
+      throw httpError(400, "Invalid parcelStatus filter");
+    }
+    filter.parcelStatus = rawStatus;
+  }
+
+  if (typeof query.paymentMode === "string" && query.paymentMode.trim()) {
+    const mode = query.paymentMode.trim();
+    if (!VALID_PAYMENT_MODES.has(mode)) {
+      throw httpError(400, "Invalid paymentMode filter");
+    }
+    filter.paymentMode = mode;
+  }
+
+  if (typeof query.paymentStatus === "string" && query.paymentStatus.trim()) {
+    const pStatus = query.paymentStatus.trim();
+    if (!VALID_PAYMENT_STATUSES.has(pStatus)) {
+      throw httpError(400, "Invalid paymentStatus filter");
+    }
+    filter.paymentStatus = pStatus;
+  }
+
+  if (typeof query.search === "string" && query.search.trim()) {
+    const escaped = query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    filter.trackingId = { $regex: escaped, $options: "i" };
+  }
+
+  const fromDate = parseDateInput(query.from, "from");
+  const toDate = parseDateInput(query.to, "to", true);
+  if (fromDate && toDate && fromDate > toDate) {
+    throw httpError(400, "from date cannot be after to date");
+  }
+  if (fromDate || toDate) {
+    filter.createdAt = {
+      ...(fromDate ? { $gte: fromDate } : {}),
+      ...(toDate ? { $lte: toDate } : {}),
+    };
+  }
+
+  return filter;
+};
+
+export const buildAdminPaymentFilter = async (
+  query: AdminPaymentsQuery
+): Promise<Record<string, unknown>> => {
+  const filter: Record<string, unknown> = {};
+
+  if (typeof query.status === "string" && query.status.trim()) {
+    const status = query.status.trim();
+    if (!VALID_GATEWAY_STATUSES.has(status)) {
+      throw httpError(400, "Invalid payment status filter");
+    }
+    filter.status = status;
+  }
+
+  if (typeof query.search === "string" && query.search.trim()) {
+    const escaped = query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const matchingParcels = await Parcel.find({
+      trackingId: { $regex: escaped, $options: "i" },
+    })
+      .select("_id")
+      .limit(50)
+      .lean();
+    const parcelIds = matchingParcels.map((parcel) => parcel._id);
+    filter.$or = [
+      { transactionId: { $regex: escaped, $options: "i" } },
+      ...(parcelIds.length > 0 ? [{ parcelId: { $in: parcelIds } }] : []),
+    ];
+  }
+
+  return filter;
+};
+
+async function* buildParcelCsvBatches(
+  filter: Record<string, unknown>
+): AsyncGenerator<readonly (readonly unknown[])[]> {
+  let lastId: unknown = null;
+
+  for (;;) {
+    const query = lastId ? { ...filter, _id: { $lt: lastId } } : filter;
+    const docs = await Parcel.find(query)
+      .select(
+        "_id trackingId customerId sender.name originBranchId destinationBranchId weightKg deliveryCharge paymentMode paymentStatus parcelStatus createdAt"
+      )
+      .sort({ _id: -1 })
+      .limit(EXPORT_BATCH_SIZE)
+      .lean();
+
+    if (docs.length === 0) return;
+
+    lastId = docs[docs.length - 1]._id;
+
+    const branchMap = await loadBranchMap(
+      docs
+        .flatMap((doc) => [doc.originBranchId, doc.destinationBranchId])
+        .filter(Boolean)
+        .map(String)
+    );
+    const customerMap = await loadCustomerMap(
+      docs.map((doc) => String(doc.customerId ?? ""))
+    );
+
+    yield docs.map((doc) => {
+      const customer = customerMap.get(String(doc.customerId ?? ""));
+
+      return toAdminParcelCsvRow({
+        trackingId: doc.trackingId,
+        senderName: doc.sender?.name || customer?.name || "",
+        customerEmail: customer?.email ?? "",
+        originBranch: branchLabel(branchMap.get(String(doc.originBranchId))),
+        destinationBranch: branchLabel(
+          branchMap.get(String(doc.destinationBranchId))
+        ),
+        weightKg: doc.weightKg,
+        deliveryCharge: doc.deliveryCharge,
+        paymentMode: doc.paymentMode,
+        paymentStatus: doc.paymentStatus,
+        parcelStatus: doc.parcelStatus,
+        createdAt: doc.createdAt ?? null,
+      });
+    });
+
+    if (docs.length < EXPORT_BATCH_SIZE) return;
+  }
+}
+
+async function* buildPaymentCsvBatches(
+  filter: Record<string, unknown>
+): AsyncGenerator<readonly (readonly unknown[])[]> {
+  let lastId: unknown = null;
+
+  for (;;) {
+    const query = lastId ? { ...filter, _id: { $lt: lastId } } : filter;
+    const docs = await Payment.find(query)
+      .select(
+        "_id parcelId customerId transactionId amount currency paymentMethod status paidAt createdAt"
+      )
+      .sort({ _id: -1 })
+      .limit(EXPORT_BATCH_SIZE)
+      .lean();
+
+    if (docs.length === 0) return;
+
+    lastId = docs[docs.length - 1]._id;
+
+    const parcelIds = Array.from(new Set(docs.map((doc) => String(doc.parcelId))));
+    const parcels =
+      parcelIds.length > 0
+        ? await Parcel.find({ _id: { $in: parcelIds } })
+            .select("_id trackingId customerId")
+            .lean()
+        : [];
+
+    const parcelMap = new Map(
+      parcels.map((parcel) => [
+        String(parcel._id),
+        {
+          trackingId: parcel.trackingId,
+          customerId: String(parcel.customerId ?? ""),
+        },
+      ])
+    );
+
+    const customerMap = await loadCustomerMap(
+      docs.map((doc) => {
+        const parcel = parcelMap.get(String(doc.parcelId));
+        return String(doc.customerId ?? parcel?.customerId ?? "");
+      })
+    );
+
+    yield docs.map((doc) => {
+      const parcel = parcelMap.get(String(doc.parcelId));
+      const customer = customerMap.get(
+        String(doc.customerId ?? parcel?.customerId ?? "")
+      );
+
+      return toAdminPaymentCsvRow({
+        id: String(doc._id),
+        transactionId: doc.transactionId,
+        trackingId: parcel?.trackingId ?? "",
+        customerName: customer?.name ?? "",
+        customerEmail: customer?.email ?? "",
+        customerPhone: customer?.phone ?? "",
+        paymentMethod: doc.paymentMethod,
+        amount: doc.amount,
+        currency: doc.currency,
+        status: doc.status,
+        paidAt: doc.paidAt ?? null,
+        createdAt: doc.createdAt ?? null,
+      });
+    });
+
+    if (docs.length < EXPORT_BATCH_SIZE) return;
+  }
 }
 
 export const AdminService = {
@@ -326,54 +613,7 @@ export const AdminService = {
   },
 
   async listAdminParcels(query: AdminParcelsQuery) {
-    const filter: Record<string, unknown> = {};
-
-    const rawStatus =
-      typeof query.parcelStatus === "string" && query.parcelStatus.trim()
-        ? query.parcelStatus.trim()
-        : typeof query.status === "string" && query.status.trim()
-          ? query.status.trim()
-          : "";
-
-    if (rawStatus) {
-      if (!VALID_PARCEL_STATUSES.has(rawStatus)) {
-        throw httpError(400, "Invalid parcelStatus filter");
-      }
-      filter.parcelStatus = rawStatus;
-    }
-
-    if (typeof query.paymentMode === "string" && query.paymentMode.trim()) {
-      const mode = query.paymentMode.trim();
-      if (!VALID_PAYMENT_MODES.has(mode)) {
-        throw httpError(400, "Invalid paymentMode filter");
-      }
-      filter.paymentMode = mode;
-    }
-
-    if (typeof query.paymentStatus === "string" && query.paymentStatus.trim()) {
-      const pStatus = query.paymentStatus.trim();
-      if (!VALID_PAYMENT_STATUSES.has(pStatus)) {
-        throw httpError(400, "Invalid paymentStatus filter");
-      }
-      filter.paymentStatus = pStatus;
-    }
-
-    if (typeof query.search === "string" && query.search.trim()) {
-      const escaped = query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      filter.trackingId = { $regex: escaped, $options: "i" };
-    }
-
-    const fromDate = parseDateInput(query.from, "from");
-    const toDate = parseDateInput(query.to, "to", true);
-    if (fromDate && toDate && fromDate > toDate) {
-      throw httpError(400, "from date cannot be after to date");
-    }
-    if (fromDate || toDate) {
-      filter.createdAt = {
-        ...(fromDate ? { $gte: fromDate } : {}),
-        ...(toDate ? { $lte: toDate } : {}),
-      };
-    }
+    const filter = buildAdminParcelFilter(query);
 
     const page = parsePositiveInt(query.page, 1, "page");
     const limit = Math.min(parsePositiveInt(query.limit, 20, "limit"), 100);
@@ -449,44 +689,8 @@ export const AdminService = {
     };
   },
 
-  async listAdminPayments(query: {
-    status?: unknown;
-    search?: unknown;
-    page?: unknown;
-    limit?: unknown;
-  }) {
-    const VALID_GATEWAY_STATUSES = new Set([
-      "INITIATED",
-      "PENDING",
-      "PAID",
-      "FAILED",
-      "CANCELLED",
-      "EXPIRED",
-    ]);
-    const filter: Record<string, unknown> = {};
-
-    if (typeof query.status === "string" && query.status.trim()) {
-      const s = query.status.trim();
-      if (!VALID_GATEWAY_STATUSES.has(s)) {
-        throw httpError(400, "Invalid payment status filter");
-      }
-      filter.status = s;
-    }
-
-    if (typeof query.search === "string" && query.search.trim()) {
-      const escaped = query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const matchingParcels = await Parcel.find({
-        trackingId: { $regex: escaped, $options: "i" },
-      })
-        .select("_id")
-        .limit(50)
-        .lean();
-      const parcelIds = matchingParcels.map((p) => p._id);
-      filter.$or = [
-        { transactionId: { $regex: escaped, $options: "i" } },
-        ...(parcelIds.length > 0 ? [{ parcelId: { $in: parcelIds } }] : []),
-      ];
-    }
+  async listAdminPayments(query: AdminPaymentsQuery) {
+    const filter = await buildAdminPaymentFilter(query);
 
     const page = parsePositiveInt(query.page, 1, "page");
     const limit = Math.min(parsePositiveInt(query.limit, 20, "limit"), 100);
@@ -547,6 +751,24 @@ export const AdminService = {
         total,
         totalPages: Math.max(1, Math.ceil(total / limit)),
       },
+    };
+  },
+
+  async prepareAdminParcelExport(
+    query: AdminParcelsQuery
+  ): Promise<CsvExportPlan> {
+    return {
+      headers: ADMIN_PARCEL_CSV_HEADERS,
+      batches: buildParcelCsvBatches(buildAdminParcelFilter(query)),
+    };
+  },
+
+  async prepareAdminPaymentExport(
+    query: AdminPaymentsQuery
+  ): Promise<CsvExportPlan> {
+    return {
+      headers: ADMIN_PAYMENT_CSV_HEADERS,
+      batches: buildPaymentCsvBatches(await buildAdminPaymentFilter(query)),
     };
   },
 };

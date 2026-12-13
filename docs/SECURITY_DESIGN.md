@@ -95,6 +95,8 @@
 ### 5.1 Public Tracking
 Public tracking shows safe parcel status and branch information only.
 
+Public timeline notes are generated from a fixed status allowlist. Raw `tracking_histories.note` values are never returned, because they may contain operator failure reasons or admin resolution notes.
+
 Public tracking must never expose:
 - Customer phone numbers
 - Customer email addresses
@@ -108,6 +110,7 @@ Public tracking must never expose:
 - Use separate response DTOs for public/customer/operator/admin views.
 - `GET /api/v1/admin/stats` returns aggregate counts and COD totals only (no customer personal information).
 - `GET /api/v1/admin/parcels` returns safe operational parcel DTOs only (no sender/receiver phone, email, or street address, and no internal cancellation/instruction notes).
+- CSV exports are ADMIN-only, use the same filters as their list endpoints, exclude passwords/tokens/session data, and prefix cells beginning with `=`, `+`, `-`, or `@` to prevent spreadsheet formula injection.
 
 ## 6. Payment Security (SSLCommerz)
 
@@ -157,8 +160,11 @@ Public tracking must never expose:
 
 - `tracking_histories` are append-only (never edited/deleted).
 - Every parcel movement creates a tracking history record.
-- Backend audit logs only (simple append-only records for important admin/system actions).
-- Audit logs should not store secrets or sensitive gateway credentials.
+- `audit_logs` are append-only and written only by the server for important administrative and operational actions.
+- There are no public create/update/delete audit endpoints; only ADMIN can list audit records via `GET /api/v1/admin/audit-logs`.
+- Audit metadata is flat and allow-listed. Passwords, tokens, cookies, session IDs, gateway secrets, payment credentials, raw request bodies, and nested objects are never stored.
+- IP addresses are stored only when Express reports a syntactically valid IP.
+- **Audit-write failure policy:** critical mutations write their audit record before returning success. If the audit write fails, the API returns `500` instead of a silent success. The business change may already have been applied, so the error message asks the caller to verify current state before retrying. Payment gateway callbacks remain idempotent and use an internal `eventKey` so retries do not create duplicate audit rows.
 
 ## 9. Data & Environment
 
@@ -192,6 +198,7 @@ Public tracking must never expose:
 - Failed delivery increments `deliveryAttemptCount` atomically and rejects attempts beyond 3.
 - Status-update/history-insert consistency: service uses atomic status guards and compensating rollback if history append fails (standalone MongoDB compatible; no transactions assumed).
 - Public tracking endpoint returns a safe DTO only (trackingId/status/category/paymentMode/branch name+district+area/timestamps/public timeline). It never returns customer phone/email/full addresses, account IDs, staff details, internal notes, or payment transaction details.
+- Public timeline events expose only `status`, a status-derived safe `note` label, `location`, and `timestamp`. The stored `note` field is internal-only and is never serialized publicly.
 - Tracking history is append-only in normal operations; only backend service actions create entries.
 
 ## 11. Simple Testing Checklist

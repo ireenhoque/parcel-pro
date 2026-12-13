@@ -163,4 +163,4 @@ For every movement/action, create a history record with:
 - actor user (internal) and role (internal)
 - timestamp
 
-Public tracking shows safe parcel status and branch information only. Internal operator notes remain private.
+Public tracking shows safe parcel status and branch information only. Internal operator notes remain private. Public timeline notes are generated from the event status; raw tracking-history notes are never returned.

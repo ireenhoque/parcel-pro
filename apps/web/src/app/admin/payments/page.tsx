@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CreditCard, Search } from "lucide-react";
+import { CreditCard, Download, Search } from "lucide-react";
 
 import { RequireRole } from "@/components/auth/require-role";
 import { ADMIN_NAV_ITEMS, DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { apiRequest } from "@/lib/api";
+import { apiDownload, apiRequest, csvDownloadFilename } from "@/lib/api";
 import type { AdminPayment, PaginatedAdminPaymentsResponse } from "@/lib/types";
 
 const PAYMENT_STATUSES = ["INITIATED", "PENDING", "PAID", "FAILED", "CANCELLED", "EXPIRED"] as const;
@@ -22,6 +22,7 @@ function AdminPaymentsContent() {
   const [page, setPage] = useState(1);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -55,15 +56,46 @@ function AdminPaymentsContent() {
     setAppliedSearch(searchInput.trim());
   };
 
+  const handleExport = async () => {
+    setExporting(true);
+    setError(null);
+
+    try {
+      const params = new URLSearchParams();
+      if (status) params.set("status", status);
+      if (appliedSearch) params.set("search", appliedSearch);
+
+      const query = params.toString();
+      await apiDownload(
+        `/api/v1/admin/payments/export${query ? `?${query}` : ""}`,
+        csvDownloadFilename("payments")
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to export payments");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <DashboardShell role="ADMIN" navItems={ADMIN_NAV_ITEMS}>
       <div className="space-y-6">
-        <div>
-          <p className="text-sm font-semibold uppercase tracking-wide text-primary">Admin</p>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight">Gateway payments</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Monitor SSLCommerz sandbox payment attempts and verified transaction states.
-          </p>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="text-sm font-semibold uppercase tracking-wide text-primary">Admin</p>
+            <h1 className="mt-1 text-3xl font-semibold tracking-tight">Gateway payments</h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Monitor SSLCommerz sandbox payment attempts and verified transaction states.
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            onClick={() => void handleExport()}
+            disabled={exporting}
+          >
+            <Download className="h-4 w-4" aria-hidden="true" />
+            {exporting ? "Exporting..." : "Download CSV"}
+          </Button>
         </div>
 
         {error ? (

@@ -260,6 +260,7 @@ All require active ADMIN session.
 | Method | Path | Access | Description | Status |
 |---|---|---:|---|---|
 | GET | `/api/v1/users` | ADMIN | List users (paginated, filterable by `role`, `status`, `search`) | Implemented |
+| GET | `/api/v1/users/export` | ADMIN | CSV export of the filtered user list (no pagination) | Implemented |
 | POST | `/api/v1/users/staff` | ADMIN | Create operator (`employeeId`, `phone`, active `branchId` required; `OPERATOR` only) | Implemented |
 | PATCH | `/api/v1/users/:id/status` | ADMIN | Suspend/activate user | Implemented |
 | PATCH | `/api/v1/users/:id/branch` | ADMIN | Change operator branch assignment (revokes sessions on change) | Implemented |
@@ -285,8 +286,10 @@ All require active ADMIN session.
 | GET | `/api/v1/parcels/admin/:id` | ADMIN | Get parcel + full tracking history for admin review | Implemented |
 | POST | `/api/v1/parcels/admin/:id/resolve` | ADMIN | Manual resolution (`CANCEL` or `RETURN_TO_BRANCH`) | Implemented |
 | GET | `/api/v1/admin/payments` | ADMIN | List gateway payments (safe DTOs, paginated) | Implemented |
-| GET | `/api/v1/admin/parcels/export` | ADMIN | CSV export | Pending |
-| GET | `/api/v1/admin/payments/export` | ADMIN | CSV export | Pending |
+| GET | `/api/v1/admin/parcels/export` | ADMIN | Streamed CSV export using the list filters (no pagination) | Implemented |
+| GET | `/api/v1/admin/payments/export` | ADMIN | Streamed CSV export using the list filters (no pagination) | Implemented |
+
+> CSV exports are generated in batches, include only the columns needed for reporting, and neutralize spreadsheet formula prefixes (`=`, `+`, `-`, `@`) before serialization.
 
 ### 7.4 Pricing
 | Method | Path | Access | Description |
@@ -294,13 +297,20 @@ All require active ADMIN session.
 | GET | `/api/v1/admin/pricing` | ADMIN | Get active pricing config |
 | PATCH | `/api/v1/admin/pricing` | ADMIN | Update pricing config |
 
+### 7.5 Audit Logs
+| Method | Path | Access | Description |
+|---|---|---:|---|
+| GET | `/api/v1/admin/audit-logs` | ADMIN | List append-only audit records (paginated; filters: `search`, `actor`, `action`, `entityType`, `entityId`, `from`, `to`) |
+
+> Audit logs are written only by the server for important mutations. There are no create, update, or delete endpoints. Metadata is flat and sanitized; secrets, tokens, session identifiers, raw request bodies, and gateway credentials are never stored.
+
 ## 8. Implementation Status Notes
 
 Implemented:
 - Branch public reads and admin management (`/api/v1/branches*`), including paginated `/api/v1/branches/admin`.
 - Auth foundation (Better Auth `/api/auth/*`), role/status/branch management (`/api/v1/users*`).
 - Parcel booking, quote, public tracking, customer/operator/admin workflows (`/api/v1/parcels*`), including paginated list endpoints (`mine`, `operator`, `admin/problems`).
-- Admin stats, parcel oversight, payment oversight (`/api/v1/admin/payments`), and pricing configuration (`/api/v1/admin/*`).
+- Admin stats, parcel oversight, payment oversight (`/api/v1/admin/payments`), pricing configuration (`/api/v1/admin/*`), and read-only audit logs (`/api/v1/admin/audit-logs`).
 - SSLCommerz sandbox payment initiation, callback, IPN, and server-side validation (`/api/v1/payments/*`).
 - Security middleware: Helmet headers, CORS with credentials, and rate limiting on `/api/auth/*`, `/api/v1/parcels/track/:trackingId`, and `/api/v1/payments/sslcommerz/initiate`.
 

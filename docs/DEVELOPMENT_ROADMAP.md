@@ -81,16 +81,16 @@ Keep server modules simple:
 ### Phase 3 - Branches & Pricing
 **Tasks**
 - Branch CRUD/status (admin) + public active branch list. (Branches: Done)
-- Pricing config (single active config is enough). (Pending)
-- Public pricing calculator endpoint. (Pending)
-- Basic admin pricing update UI/API. (Pending)
+- Pricing config (single active config is enough). (Done)
+- Public pricing calculator endpoint. (Done via `POST /api/v1/parcels/quote`)
+- Basic admin pricing update UI/API. (Done: `/admin/pricing`, `/api/v1/admin/pricing`)
 
 **Exit (branch management part)**
 - Active branches visible publicly. (Done)
 - Admin can create/update/activate/deactivate branches. (Done)
 - Inactive branches hidden from public list/details. (Done)
 - Operator can view only assigned branch (session-scoped). (Done)
-- Pricing rules and booking charge calculation remain pending.
+- Pricing rules and booking charge calculation are implemented; admin pricing update is available at `/admin/pricing`.
 
 ### Phase 4 - Parcel Booking & Customer Features
 **Tasks**
@@ -137,8 +137,8 @@ Keep server modules simple:
 - Basic dashboard stats (`GET /api/v1/admin/stats` + `/admin/dashboard`). (Done)
 - Admin parcel/user/branch views (`/admin/parcels`, `/admin/users`, `/admin/branches`, `/admin/failed-parcels`). (Done)
 - Admin payment views (Pending SSLCommerz).
-- CSV export. (Pending)
-- Simple backend audit logs for important actions. (Pending)
+- CSV export. (Done)
+- Simple backend audit logs for important actions + read-only `/admin/audit-logs` view. (Done)
 
 **Exit**
 - Admin can manage and monitor system.

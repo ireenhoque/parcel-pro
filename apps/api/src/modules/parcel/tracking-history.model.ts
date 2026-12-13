@@ -4,6 +4,10 @@ export interface ITrackingHistory {
   parcelId: mongoose.Types.ObjectId;
   trackingId: string;
   status: string;
+  /**
+   * Internal-only note. It may contain operator delivery-failure reasons or
+   * admin resolution notes, so public tracking never serializes this field.
+   */
   note?: string;
   location: string;
   branchId?: mongoose.Types.ObjectId | null;
@@ -18,6 +22,8 @@ const trackingHistorySchema = new Schema<ITrackingHistory>(
     parcelId: { type: Schema.Types.ObjectId, ref: "Parcel", required: true, index: true },
     trackingId: { type: String, required: true, index: true },
     status: { type: String, required: true },
+    // Internal-only: never serialized by public tracking (safe labels are
+    // derived from `status` instead).
     note: { type: String, default: "" },
     location: { type: String, required: true },
     branchId: { type: Schema.Types.ObjectId, ref: "Branch", default: null },
