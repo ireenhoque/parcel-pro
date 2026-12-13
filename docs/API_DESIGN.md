@@ -194,6 +194,12 @@ All `/api/v1/customer/*` endpoints require an active CUSTOMER session. Profile r
 | GET | `/api/v1/payments/mine` | CUSTOMER | View own payment history (paginated, optional `parcelId` filter) |
 | GET | `/api/v1/payments/by-transaction/:transactionId` | CUSTOMER | Get verified payment + parcel status for a transaction |
 
+**Payment history response**
+- Scoped to the authenticated customer; a `parcelId` filter is validated and still scoped to that customer.
+- Paginated with `page` (default `1`) and `limit` (default `20`, max `100`).
+- Each payment includes a safe `id`, the `parcelId`, and the associated `trackingId` so the customer UI can link to the parcel detail page.
+- Gateway secrets and internal metadata (`sessionKey`, `valId`, `gatewayResponse`, customer id) are never exposed.
+
 **Initiate request**
 ```json
 { "parcelId": "..." }

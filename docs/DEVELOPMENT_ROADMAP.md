@@ -126,6 +126,7 @@ Keep server modules simple:
 - Backend verification before marking paid.
 - Idempotent payment updates.
 - Customer pending payment/pay-now flow.
+- Customer payment history page (`/customer/payments`, `GET /api/v1/payments/mine`). (Done)
 - COD collection recording at delivery.
 
 **Exit**

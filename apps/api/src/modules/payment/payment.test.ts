@@ -202,6 +202,69 @@ describe("SSLCommerz Sandbox Payment Integration", () => {
     assert.equal(pDoc?.paymentStatus, "PENDING");
   });
 
+  it("lists only the customer's payments with tracking references and no gateway secrets", async () => {
+    const parcel = await createTestParcel({
+      customerId: customerA.id,
+      paymentMode: "PREPAID",
+    });
+    const ownInit = await PaymentService.initiatePrepaidPayment(
+      customerA,
+      { parcelId: String(parcel._id) },
+      mockSuccessGateway()
+    );
+
+    const otherParcel = await createTestParcel({
+      customerId: customerB.id,
+      paymentMode: "PREPAID",
+    });
+    const otherInit = await PaymentService.initiatePrepaidPayment(
+      customerB,
+      { parcelId: String(otherParcel._id) },
+      mockSuccessGateway()
+    );
+
+    const listed = await PaymentService.listMyPayments(customerA.id, {
+      page: 1,
+      limit: 100,
+    });
+    const own = listed.payments.find(
+      (payment) => payment.transactionId === ownInit.transactionId
+    );
+
+    assert.ok(own, "own payment was not returned");
+    assert.equal(own.id, ownInit.paymentId);
+    assert.equal(String(own.parcelId), String(parcel._id));
+    assert.equal(own.trackingId, parcel.trackingId);
+    assert.equal(own.amount, parcel.totalPayable);
+    assert.equal(own.currency, "BDT");
+    assert.equal(own.paymentMethod, "SSLCOMMERZ");
+    assert.equal(own.status, "PENDING");
+    assert.equal(listed.pagination.page, 1);
+    assert.equal(listed.pagination.limit, 100);
+
+    assert.equal(
+      listed.payments.some(
+        (payment) => payment.transactionId === otherInit.transactionId
+      ),
+      false,
+      "another customer's payment was returned"
+    );
+
+    const serialized = JSON.stringify(own);
+    for (const secret of [
+      "sessionKey",
+      "valId",
+      "gatewayResponse",
+      "customerId",
+    ]) {
+      assert.equal(
+        serialized.includes(secret),
+        false,
+        `sensitive field ${secret} was exposed`
+      );
+    }
+  });
+
   it("blocks origin-branch receipt until payment is verified, and allows it after verification", async () => {
     const parcel = await createTestParcel({ paymentMode: "PREPAID" });
     const init = await PaymentService.initiatePrepaidPayment(

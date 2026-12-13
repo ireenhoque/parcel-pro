@@ -63,6 +63,7 @@ export const CUSTOMER_NAV_ITEMS: DashboardNavItem[] = [
   { label: "Dashboard", href: "/customer/dashboard", icon: "dashboard" },
   { label: "Book Parcel", href: "/book-parcel", icon: "book" },
   { label: "My Parcels", href: "/my-parcels", icon: "parcels" },
+  { label: "Payments", href: "/customer/payments", icon: "payments" },
   { label: "Track Parcel", href: "/track", icon: "track" },
   { label: "Profile", href: "/customer/profile", icon: "profile" },
 ];

@@ -596,8 +596,25 @@ export const PaymentService = {
         .lean(),
     ]);
 
+    // The customer history page needs the tracking reference. Resolve it for
+    // the current page only and keep the ownership check on the parcel query.
+    const parcelIds = payments.map((payment) => String(payment.parcelId));
+    const parcels =
+      parcelIds.length > 0
+        ? await Parcel.find({ _id: { $in: parcelIds }, customerId })
+            .select("trackingId")
+            .lean()
+        : [];
+    const trackingByParcel = new Map(
+      parcels.map((parcel) => [String(parcel._id), parcel.trackingId])
+    );
+
     return {
-      payments,
+      payments: payments.map((payment) => ({
+        ...payment,
+        id: String(payment._id),
+        trackingId: trackingByParcel.get(String(payment.parcelId)) ?? null,
+      })),
       pagination: {
         page,
         limit,

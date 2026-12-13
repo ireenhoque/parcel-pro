@@ -175,6 +175,7 @@ export type GatewayPayment = {
   _id?: string;
   id?: string;
   parcelId: string;
+  trackingId?: string | null;
   transactionId: string;
   amount: number;
   currency: string;
