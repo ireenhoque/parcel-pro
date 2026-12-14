@@ -193,6 +193,74 @@ export type PaginatedPaymentsResponse = {
   pagination: PaginationMeta;
 };
 
+export type AdminDashboardStats = {
+  parcels: {
+    total: number;
+    booked: number;
+    inTransit: number;
+    awaitingDelivery: number;
+    delivered: number;
+    failed: number;
+    cancelled: number;
+  };
+  payments: {
+    successfulAmount: number;
+    pending: number;
+    failed: number;
+  };
+  operations: {
+    activeCustomers: number;
+    activeOperators: number;
+    activeBranches: number;
+  };
+};
+
+export type AdminDashboardBranchRef = {
+  id: string;
+  name: string;
+  branchCode: string;
+};
+
+export type AdminDashboardRecentParcel = {
+  id: string;
+  trackingId: string;
+  customerName: string | null;
+  parcelStatus: string;
+  originBranch: AdminDashboardBranchRef | null;
+  destinationBranch: AdminDashboardBranchRef | null;
+  createdAt: string | null;
+};
+
+export type AdminDashboardRecentPayment = {
+  id: string;
+  transactionId: string;
+  amount: number;
+  currency: string;
+  paymentMethod: string;
+  status: GatewayPayment["status"];
+  paidAt: string | null;
+  createdAt: string | null;
+};
+
+export type AdminDashboardRecentAudit = {
+  id: string;
+  actorUserId: string | null;
+  actorName: string | null;
+  actorRole: AuditLogEntry["actorRole"];
+  action: string;
+  entityType: string;
+  entityId: string;
+  description: string;
+  createdAt: string | null;
+};
+
+export type AdminDashboardResponse = {
+  stats: AdminDashboardStats;
+  recentParcels: AdminDashboardRecentParcel[];
+  recentPayments: AdminDashboardRecentPayment[];
+  recentAudit: AdminDashboardRecentAudit[];
+};
+
 export type CustomerDashboardStats = {
   totalParcels: number;
   inTransit: number;

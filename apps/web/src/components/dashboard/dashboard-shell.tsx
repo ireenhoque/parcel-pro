@@ -75,7 +75,7 @@ export const OPERATOR_NAV_ITEMS: DashboardNavItem[] = [
 ];
 
 export const ADMIN_NAV_ITEMS: DashboardNavItem[] = [
-  { label: "Dashboard", href: "/admin/dashboard", icon: "dashboard" },
+  { label: "Dashboard", href: "/admin", icon: "dashboard" },
   { label: "Users", href: "/admin/users", icon: "users" },
   { label: "Branches", href: "/admin/branches", icon: "branch" },
   { label: "Pricing", href: "/admin/pricing", icon: "pricing" },
@@ -109,10 +109,16 @@ export function DashboardShell({ role, navItems, children }: DashboardShellProps
     router.refresh();
   };
 
+  const activeHref = navItems
+    .filter(
+      (item) => pathname === item.href || pathname.startsWith(`${item.href}/`)
+    )
+    .sort((a, b) => b.href.length - a.href.length)[0]?.href;
+
   const renderLinks = (onNavigate?: () => void) =>
     navItems.map((item) => {
       const Icon = ICONS[item.icon];
-      const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+      const active = item.href === activeHref;
       return (
         <Link
           key={item.href}

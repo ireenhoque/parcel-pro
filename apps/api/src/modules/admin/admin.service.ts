@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { ObjectId } from "mongodb";
+import { ObjectId, type Db } from "mongodb";
 import type { CsvExportPlan } from "../../lib/csv.js";
 import { Branch } from "../branch/branch.model.js";
 import { Parcel } from "../parcel/parcel.model.js";
@@ -104,6 +104,126 @@ const loadCustomerMap = async (
   );
 };
 
+const RECENT_DASHBOARD_LIMIT = 5;
+
+const DASHBOARD_IN_TRANSIT_STATUSES = ["RECEIVED_AT_ORIGIN", "DISPATCHED"] as const;
+const DASHBOARD_AWAITING_DELIVERY_STATUSES = [
+  "RECEIVED_AT_DESTINATION",
+  "OUT_FOR_DELIVERY",
+] as const;
+
+const toObjectIdList = (ids: Iterable<string>): ObjectId[] => {
+  const unique = Array.from(new Set(ids)).filter((id) => ObjectId.isValid(id));
+  return unique.map((id) => new ObjectId(id));
+};
+
+export interface AdminDashboardStats {
+  parcels: {
+    total: number;
+    booked: number;
+    inTransit: number;
+    awaitingDelivery: number;
+    delivered: number;
+    failed: number;
+    cancelled: number;
+  };
+  payments: {
+    successfulAmount: number;
+    pending: number;
+    failed: number;
+  };
+  operations: {
+    activeCustomers: number;
+    activeOperators: number;
+    activeBranches: number;
+  };
+}
+
+export interface AdminDashboardBranchRef {
+  id: string;
+  name: string;
+  branchCode: string;
+}
+
+export interface AdminDashboardRecentParcel {
+  id: string;
+  trackingId: string;
+  customerName: string | null;
+  parcelStatus: string;
+  originBranch: AdminDashboardBranchRef | null;
+  destinationBranch: AdminDashboardBranchRef | null;
+  createdAt: Date | null;
+}
+
+export interface AdminDashboardRecentPayment {
+  id: string;
+  transactionId: string;
+  amount: number;
+  currency: string;
+  paymentMethod: string;
+  status: string;
+  paidAt: Date | null;
+  createdAt: Date | null;
+}
+
+export interface AdminDashboardRecentAudit {
+  id: string;
+  actorUserId: string | null;
+  actorName: string | null;
+  actorRole: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  description: string;
+  createdAt: Date | null;
+}
+
+export interface AdminDashboardOverview {
+  stats: AdminDashboardStats;
+  recentParcels: AdminDashboardRecentParcel[];
+  recentPayments: AdminDashboardRecentPayment[];
+  recentAudit: AdminDashboardRecentAudit[];
+}
+
+interface DashboardParcelDoc {
+  trackingId?: string;
+  customerId?: string;
+  parcelStatus?: string;
+  originBranchId?: unknown;
+  destinationBranchId?: unknown;
+  createdAt?: Date;
+}
+
+interface DashboardPaymentDoc {
+  transactionId?: string;
+  amount?: number;
+  currency?: string;
+  paymentMethod?: string;
+  status?: string;
+  paidAt?: Date | null;
+  createdAt?: Date;
+}
+
+interface DashboardAuditDoc {
+  actorUserId?: string | null;
+  actorName?: string | null;
+  actorRole?: string;
+  action?: string;
+  entityType?: string;
+  entityId?: string;
+  description?: string;
+  createdAt?: Date;
+}
+
+interface DashboardUserDoc {
+  name?: string;
+}
+
+interface DashboardBranchDoc {
+  name?: string;
+  branchCode?: string;
+}
+
 const parsePositiveInt = (value: unknown, fallback: number, field: string): number => {
   if (value === undefined || value === null || value === "") return fallback;
   const parsed = typeof value === "number" ? value : Number(value);
@@ -150,9 +270,7 @@ export interface BranchSummary {
   name: string;
   branchCode: string;
   district: string;
-}
-
-export interface SafeAdminParcelDto {
+}export interface SafeAdminParcelDto {
   id: string;
   trackingId: string;
   category: string;
@@ -383,6 +501,356 @@ async function* buildPaymentCsvBatches(
 }
 
 export const AdminService = {
+  /**
+   * Admin overview built with MongoDB aggregation. Only aggregate values and a
+   * five-record slice per activity type are read, and every recent-record query
+   * uses an explicit safe projection.
+   */
+  async getDashboardOverview(dbArg?: Db): Promise<AdminDashboardOverview> {
+    const db = dbArg ?? mongoose.connection.getClient().db();
+
+    const [
+      parcelAgg,
+      paymentAgg,
+      userAgg,
+      activeBranches,
+      recentParcelDocs,
+      recentPaymentDocs,
+      recentAuditDocs,
+    ] = await Promise.all([
+      db
+        .collection("parcels")
+        .aggregate<{
+          _id: null;
+          total: number;
+          booked: number;
+          inTransit: number;
+          awaitingDelivery: number;
+          delivered: number;
+          failed: number;
+          cancelled: number;
+        }>([
+          {
+            $group: {
+              _id: null,
+              total: { $sum: 1 },
+              booked: {
+                $sum: {
+                  $cond: [{ $eq: ["$parcelStatus", "BOOKED"] }, 1, 0],
+                },
+              },
+              inTransit: {
+                $sum: {
+                  $cond: [
+                    {
+                      $in: [
+                        "$parcelStatus",
+                        DASHBOARD_IN_TRANSIT_STATUSES,
+                      ],
+                    },
+                    1,
+                    0,
+                  ],
+                },
+              },
+              awaitingDelivery: {
+                $sum: {
+                  $cond: [
+                    {
+                      $in: [
+                        "$parcelStatus",
+                        DASHBOARD_AWAITING_DELIVERY_STATUSES,
+                      ],
+                    },
+                    1,
+                    0,
+                  ],
+                },
+              },
+              delivered: {
+                $sum: {
+                  $cond: [{ $eq: ["$parcelStatus", "DELIVERED"] }, 1, 0],
+                },
+              },
+              failed: {
+                $sum: {
+                  $cond: [
+                    { $eq: ["$parcelStatus", "DELIVERY_FAILED"] },
+                    1,
+                    0,
+                  ],
+                },
+              },
+              cancelled: {
+                $sum: {
+                  $cond: [{ $eq: ["$parcelStatus", "CANCELLED"] }, 1, 0],
+                },
+              },
+            },
+          },
+        ])
+        .toArray(),
+
+      db
+        .collection("payments")
+        .aggregate<{
+          _id: null;
+          successfulAmount: number;
+          pending: number;
+          failed: number;
+        }>([
+          {
+            $group: {
+              _id: null,
+              successfulAmount: {
+                $sum: {
+                  $cond: [
+                    { $eq: ["$status", "PAID"] },
+                    { $ifNull: ["$amount", 0] },
+                    0,
+                  ],
+                },
+              },
+              pending: {
+                $sum: {
+                  $cond: [
+                    { $in: ["$status", ["INITIATED", "PENDING"]] },
+                    1,
+                    0,
+                  ],
+                },
+              },
+              failed: {
+                $sum: {
+                  $cond: [
+                    {
+                      $in: [
+                        "$status",
+                        ["FAILED", "CANCELLED", "EXPIRED"],
+                      ],
+                    },
+                    1,
+                    0,
+                  ],
+                },
+              },
+            },
+          },
+        ])
+        .toArray(),
+
+      db
+        .collection("user")
+        .aggregate<{
+          _id: null;
+          activeCustomers: number;
+          activeOperators: number;
+        }>([
+          {
+            $group: {
+              _id: null,
+              activeCustomers: {
+                $sum: {
+                  $cond: [
+                    {
+                      $and: [
+                        { $eq: ["$role", "CUSTOMER"] },
+                        { $ne: ["$status", "SUSPENDED"] },
+                      ],
+                    },
+                    1,
+                    0,
+                  ],
+                },
+              },
+              activeOperators: {
+                $sum: {
+                  $cond: [
+                    {
+                      $and: [
+                        { $eq: ["$role", "OPERATOR"] },
+                        { $ne: ["$status", "SUSPENDED"] },
+                      ],
+                    },
+                    1,
+                    0,
+                  ],
+                },
+              },
+            },
+          },
+        ])
+        .toArray(),
+
+      db.collection("branches").countDocuments({ isActive: true }),
+
+      db
+        .collection<DashboardParcelDoc>("parcels")
+        .find(
+          {},
+          {
+            projection: {
+              trackingId: 1,
+              customerId: 1,
+              parcelStatus: 1,
+              originBranchId: 1,
+              destinationBranchId: 1,
+              createdAt: 1,
+            },
+          }
+        )
+        .sort({ createdAt: -1 })
+        .limit(RECENT_DASHBOARD_LIMIT)
+        .toArray(),
+
+      db
+        .collection<DashboardPaymentDoc>("payments")
+        .find(
+          {},
+          {
+            projection: {
+              transactionId: 1,
+              amount: 1,
+              currency: 1,
+              paymentMethod: 1,
+              status: 1,
+              paidAt: 1,
+              createdAt: 1,
+            },
+          }
+        )
+        .sort({ createdAt: -1 })
+        .limit(RECENT_DASHBOARD_LIMIT)
+        .toArray(),
+
+      db
+        .collection<DashboardAuditDoc>("audit_logs")
+        .find(
+          {},
+          {
+            projection: {
+              actorUserId: 1,
+              actorName: 1,
+              actorRole: 1,
+              action: 1,
+              entityType: 1,
+              entityId: 1,
+              description: 1,
+              createdAt: 1,
+            },
+          }
+        )
+        .sort({ createdAt: -1, _id: -1 })
+        .limit(RECENT_DASHBOARD_LIMIT)
+        .toArray(),
+    ]);
+
+    const customerIds = toObjectIdList(
+      recentParcelDocs.map((doc) => String(doc.customerId ?? ""))
+    );
+    const branchIds = toObjectIdList(
+      recentParcelDocs.flatMap((doc) => [
+        String(doc.originBranchId ?? ""),
+        String(doc.destinationBranchId ?? ""),
+      ])
+    );
+
+    const customerDocs =
+      customerIds.length > 0
+        ? await db
+            .collection<DashboardUserDoc>("user")
+            .find(
+              { _id: { $in: customerIds } },
+              { projection: { name: 1 } }
+            )
+            .toArray()
+        : [];
+    const branchDocs =
+      branchIds.length > 0
+        ? await db
+            .collection<DashboardBranchDoc>("branches")
+            .find(
+              { _id: { $in: branchIds } },
+              { projection: { name: 1, branchCode: 1 } }
+            )
+            .toArray()
+        : [];
+
+    const customerMap = new Map<string, string | null>(
+      customerDocs.map((doc) => [String(doc._id), doc.name ?? null])
+    );
+    const branchMap = new Map<string, AdminDashboardBranchRef>(
+      branchDocs.map((doc) => [
+        String(doc._id),
+        {
+          id: String(doc._id),
+          name: doc.name ?? "",
+          branchCode: doc.branchCode ?? "",
+        },
+      ])
+    );
+
+    const parcelStats = parcelAgg[0];
+    const paymentStats = paymentAgg[0];
+    const userStats = userAgg[0];
+
+    return {
+      stats: {
+        parcels: {
+          total: parcelStats?.total ?? 0,
+          booked: parcelStats?.booked ?? 0,
+          inTransit: parcelStats?.inTransit ?? 0,
+          awaitingDelivery: parcelStats?.awaitingDelivery ?? 0,
+          delivered: parcelStats?.delivered ?? 0,
+          failed: parcelStats?.failed ?? 0,
+          cancelled: parcelStats?.cancelled ?? 0,
+        },
+        payments: {
+          successfulAmount: paymentStats?.successfulAmount ?? 0,
+          pending: paymentStats?.pending ?? 0,
+          failed: paymentStats?.failed ?? 0,
+        },
+        operations: {
+          activeCustomers: userStats?.activeCustomers ?? 0,
+          activeOperators: userStats?.activeOperators ?? 0,
+          activeBranches,
+        },
+      },
+      recentParcels: recentParcelDocs.map((doc) => ({
+        id: String(doc._id),
+        trackingId: doc.trackingId ?? "",
+        customerName: customerMap.get(String(doc.customerId ?? "")) ?? null,
+        parcelStatus: doc.parcelStatus ?? "",
+        originBranch:
+          branchMap.get(String(doc.originBranchId ?? "")) ?? null,
+        destinationBranch:
+          branchMap.get(String(doc.destinationBranchId ?? "")) ?? null,
+        createdAt: doc.createdAt ?? null,
+      })),
+      recentPayments: recentPaymentDocs.map((doc) => ({
+        id: String(doc._id),
+        transactionId: doc.transactionId ?? "",
+        amount: doc.amount ?? 0,
+        currency: doc.currency ?? "BDT",
+        paymentMethod: doc.paymentMethod ?? "",
+        status: doc.status ?? "",
+        paidAt: doc.paidAt ?? null,
+        createdAt: doc.createdAt ?? null,
+      })),
+      recentAudit: recentAuditDocs.map((doc) => ({
+        id: String(doc._id),
+        actorUserId: doc.actorUserId ?? null,
+        actorName: doc.actorName ?? null,
+        actorRole: doc.actorRole ?? "SYSTEM",
+        action: doc.action ?? "",
+        entityType: doc.entityType ?? "",
+        entityId: doc.entityId ?? "",
+        description: doc.description ?? "",
+        createdAt: doc.createdAt ?? null,
+      })),
+    };
+  },
+
   async getDashboardStats() {
     const db = mongoose.connection.getClient().db();
 

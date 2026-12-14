@@ -35,7 +35,7 @@ export function Navbar() {
           ]
         : role === "ADMIN"
           ? [
-              { label: "Dashboard", href: "/admin/dashboard" },
+              { label: "Dashboard", href: "/admin" },
               { label: "Users", href: "/admin/users" },
               { label: "Admin Branches", href: "/admin/branches" },
               { label: "Parcels", href: "/admin/parcels" },

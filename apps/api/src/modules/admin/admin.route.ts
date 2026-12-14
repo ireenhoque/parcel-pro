@@ -7,6 +7,7 @@ const router: Router = Router();
 
 router.use(requireAuth, requireRole("ADMIN"));
 
+router.get("/dashboard", AdminController.getDashboard);
 router.get("/stats", AdminController.getStats);
 router.get("/audit-logs", AuditController.list);
 router.get("/parcels/export", AdminController.exportParcels);

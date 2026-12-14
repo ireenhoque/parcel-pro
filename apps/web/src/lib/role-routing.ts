@@ -13,7 +13,7 @@ export function getDashboardPath(role: unknown): string {
     case "OPERATOR":
       return "/operator/dashboard";
     case "ADMIN":
-      return "/admin/dashboard";
+      return "/admin";
     default:
       return "/";
   }

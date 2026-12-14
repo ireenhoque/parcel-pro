@@ -2,6 +2,23 @@ import type { NextFunction, Request, Response } from "express";
 import { sendCsvExport } from "../../lib/csv-response.js";
 import { AdminService } from "./admin.service.js";
 
+const getDashboard = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const dashboard = await AdminService.getDashboardOverview();
+    res.status(200).json({
+      success: true,
+      message: "Admin dashboard retrieved successfully",
+      data: dashboard,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const getStats = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const stats = await AdminService.getDashboardStats();
@@ -84,6 +101,7 @@ const exportPayments = async (
 };
 
 export const AdminController = {
+  getDashboard,
   getStats,
   listParcels,
   listPayments,

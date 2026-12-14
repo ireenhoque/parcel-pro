@@ -301,6 +301,7 @@ All require active ADMIN session.
 | Method | Path | Access | Description | Status |
 |---|---|---:|---|---|
 | GET | `/api/v1/admin/parcels` | ADMIN | List all parcels (paginated, newest first, filterable by `search`, `parcelStatus`, `paymentMode`, `paymentStatus`, `from`, `to`; safe DTOs without customer/receiver PII) | Implemented |
+| GET | `/api/v1/admin/dashboard` | ADMIN | Aggregated parcel/payment/operations stats plus five safe recent parcels, payments, and audit events | Implemented |
 | GET | `/api/v1/admin/stats` | ADMIN | Dashboard statistics via MongoDB aggregation (users, branches, parcels, parcel-level payment counts/COD sum; `gatewayPaymentsAvailable: false`) | Implemented |
 | GET | `/api/v1/parcels/admin/problems` | ADMIN | List failed-delivery/problem parcels for review (paginated `page`/`limit`) | Implemented |
 | GET | `/api/v1/parcels/admin/:id` | ADMIN | Get parcel + full tracking history for admin review | Implemented |
@@ -310,6 +311,17 @@ All require active ADMIN session.
 | GET | `/api/v1/admin/payments/export` | ADMIN | Streamed CSV export using the list filters (no pagination) | Implemented |
 
 > CSV exports are generated in batches, include only the columns needed for reporting, and neutralize spreadsheet formula prefixes (`=`, `+`, `-`, `@`) before serialization.
+
+`GET /api/v1/admin/dashboard` is the primary ADMIN overview. Users, branches, and payment totals are aggregated in MongoDB; only the five most recent parcels, payments, and audit events are read. Parcel buckets are exhaustive and non-overlapping:
+
+- `booked`: `BOOKED`
+- `inTransit`: `RECEIVED_AT_ORIGIN`, `DISPATCHED`
+- `awaitingDelivery`: `RECEIVED_AT_DESTINATION`, `OUT_FOR_DELIVERY`
+- `delivered`: `DELIVERED`
+- `failed`: `DELIVERY_FAILED`
+- `cancelled`: `CANCELLED`
+
+`payments.successfulAmount` sums `amount` for `PAID` gateway payments, while `pending` counts `INITIATED`/`PENDING` and `failed` counts `FAILED`/`CANCELLED`/`EXPIRED`. `operations` reports non-suspended CUSTOMER/OPERATOR accounts and active branches. Recent parcels return safe `id`, `trackingId`, customer name, status, origin/destination branch summaries, and `createdAt`; recent payments return `id`, `transactionId`, `amount`, `currency`, `paymentMethod`, `status`, `paidAt`, and `createdAt`; recent audit events return actor name/role, action, entity, description, and `createdAt`. No passwords, sessions, contact details, gateway secrets, payment metadata, IP addresses, or audit metadata are exposed. The admin dashboard UI lives at `/admin`; the legacy `/admin/dashboard` path redirects to it.
 
 ### 7.4 Pricing
 | Method | Path | Access | Description |

@@ -317,7 +317,7 @@ function AdminPricingContent() {
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" asChild>
-              <Link href="/admin/dashboard">Back to dashboard</Link>
+              <Link href="/admin">Back to dashboard</Link>
             </Button>
           </div>
         </div>

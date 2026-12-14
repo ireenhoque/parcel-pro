@@ -109,6 +109,7 @@ Public tracking must never expose:
 - Staff identity fields (`actorUserId`, role details) are internal only.
 - Use separate response DTOs for public/customer/operator/admin views.
 - `GET /api/v1/admin/stats` returns aggregate counts and COD totals only (no customer personal information).
+- `GET /api/v1/admin/dashboard` returns MongoDB-aggregated parcel, payment, and operations counts plus five recent parcels/payments/audit events. Recent queries use explicit safe projections and never expose passwords, sessions, contact details, gateway secrets, payment internals, IP addresses, or audit metadata.
 - `GET /api/v1/admin/parcels` returns safe operational parcel DTOs only (no sender/receiver phone, email, or street address, and no internal cancellation/instruction notes).
 - CSV exports are ADMIN-only, use the same filters as their list endpoints, exclude passwords/tokens/session data, and prefix cells beginning with `=`, `+`, `-`, or `@` to prevent spreadsheet formula injection.
 

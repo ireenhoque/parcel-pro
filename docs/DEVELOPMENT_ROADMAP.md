@@ -137,7 +137,8 @@ Keep server modules simple:
 
 ### Phase 7 - Admin Dashboard, Export, Audit
 **Tasks**
-- Basic dashboard stats (`GET /api/v1/admin/stats` + `/admin/dashboard`). (Done)
+- Basic dashboard stats (`GET /api/v1/admin/stats`). (Done)
+- Admin overview dashboard (`GET /api/v1/admin/dashboard` + `/admin`, legacy `/admin/dashboard` redirects) with parcel/payment/operations aggregates and recent activity. (Done)
 - Admin parcel/user/branch views (`/admin/parcels`, `/admin/users`, `/admin/branches`, `/admin/failed-parcels`). (Done)
 - Admin payment views (Pending SSLCommerz).
 - CSV export. (Done)
