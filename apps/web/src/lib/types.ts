@@ -261,6 +261,121 @@ export type AdminDashboardResponse = {
   recentAudit: AdminDashboardRecentAudit[];
 };
 
+export type AdminParcelDetailBranch = {
+  id: string;
+  name: string;
+  branchCode: string;
+  district: string;
+  area: string;
+};
+
+export type AdminParcelDetailContact = {
+  name: string;
+  phone: string;
+  address: string;
+  district: string;
+  area: string;
+};
+
+export type AdminParcelDetailCustomer = {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  status: string;
+};
+
+export type AdminParcelDetailActor = {
+  id: string;
+  name: string;
+};
+
+export type AdminParcelDetailHistoryEntry = {
+  id: string;
+  status: string;
+  note: string;
+  location: string;
+  branch: AdminParcelDetailBranch | null;
+  actorRole: "CUSTOMER" | "OPERATOR" | "ADMIN" | "SYSTEM" | null;
+  actor: AdminParcelDetailActor | null;
+  isPublic: boolean;
+  createdAt: string | null;
+};
+
+export type AdminParcelDetailPayment = {
+  id: string;
+  transactionId: string;
+  amount: number;
+  currency: string;
+  paymentMethod: string;
+  gatewayName: string;
+  status: GatewayPayment["status"];
+  purpose: string;
+  failureReason: string | null;
+  paidAt: string | null;
+  expiresAt: string | null;
+  createdAt: string | null;
+};
+
+export type AdminParcelDetailParcel = {
+  id: string;
+  trackingId: string;
+  parcelStatus: string;
+  category: string;
+  weightKg: number;
+  description: string;
+  declaredValue: number;
+  deliveryInstructions: string;
+  paymentMode: "PREPAID" | "COD";
+  paymentStatus: string;
+  deliveryCharge: number;
+  codCollectionAmount: number;
+  totalPayable: number;
+  codCollectedAmount: number | null;
+  deliveryAttemptCount: number;
+  paymentDeadlineAt: string | null;
+  paidAt: string | null;
+  paidTransactionId: string | null;
+  deliveredAt: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  sender: AdminParcelDetailContact;
+  receiver: AdminParcelDetailContact;
+  customer: AdminParcelDetailCustomer | null;
+  originBranch: AdminParcelDetailBranch | null;
+  destinationBranch: AdminParcelDetailBranch | null;
+  currentBranch: AdminParcelDetailBranch | null;
+  resolution: {
+    cancelledAt: string | null;
+    cancelReason: string | null;
+    cancelledBy: AdminParcelDetailActor | null;
+  };
+  failure: {
+    attemptCount: number;
+    maxAttempts: number;
+    lastFailedAt: string | null;
+    lastNote: string | null;
+    lastLocation: string | null;
+  };
+};
+
+export type AdminParcelDetailResponse = {
+  parcel: AdminParcelDetailParcel;
+  actions: {
+    canCancel: boolean;
+    canReturnToBranch: boolean;
+  };
+  paymentSummary: {
+    gatewayPaymentCount: number;
+    paidCount: number;
+    failedCount: number;
+    totalPaidAmount: number;
+    recentStatus: GatewayPayment["status"] | null;
+  };
+  payments: AdminParcelDetailPayment[];
+  history: AdminParcelDetailHistoryEntry[];
+};
+
 export type CustomerDashboardStats = {
   totalParcels: number;
   inTransit: number;

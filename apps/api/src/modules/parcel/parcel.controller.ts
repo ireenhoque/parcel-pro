@@ -157,6 +157,12 @@ const adminGetDetail = async (req: Request, res: Response, next: NextFunction) =
   try { res.status(200).json({ success: true, message: "Parcel retrieved", data: await ParcelService.getAdminParcelDetail(String(req.params.id)) }); }
   catch (error) { next(error); }
 };
+const adminGetDetailView = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await ParcelService.getAdminParcelDetailView(String(req.params.id));
+    res.status(200).json({ success: true, message: "Parcel detail retrieved", data: result });
+  } catch (error) { next(error); }
+};
 const adminResolve = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const admin = res.locals.user as AuthUser;
@@ -180,5 +186,5 @@ const adminResolve = async (req: Request, res: Response, next: NextFunction) => 
 export const ParcelController = {
   createBooking, quotePrice, listMine, getMine, updateMine, cancelMine,
   listForOperator, getForOperator, receiveOrigin, dispatch, receiveDestination, outForDelivery, deliver, failDelivery,
-  publicTrack, adminListProblems, adminGetDetail, adminResolve,
+  publicTrack, adminListProblems, adminGetDetail, adminGetDetailView, adminResolve,
 };

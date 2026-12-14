@@ -140,6 +140,7 @@ Keep server modules simple:
 - Basic dashboard stats (`GET /api/v1/admin/stats`). (Done)
 - Admin overview dashboard (`GET /api/v1/admin/dashboard` + `/admin`, legacy `/admin/dashboard` redirects) with parcel/payment/operations aggregates and recent activity. (Done)
 - Admin parcel/user/branch views (`/admin/parcels`, `/admin/users`, `/admin/branches`, `/admin/failed-parcels`). (Done)
+- Admin parcel detail review (`GET /api/v1/admin/parcels/:id` + `/admin/parcels/[id]`) with sanitized payments, chronological tracking history, and existing failed-parcel resolution actions. (Done)
 - Admin payment views (Pending SSLCommerz).
 - CSV export. (Done)
 - Simple backend audit logs for important actions + read-only `/admin/audit-logs` view. (Done)

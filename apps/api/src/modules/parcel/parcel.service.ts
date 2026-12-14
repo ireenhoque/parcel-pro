@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { ObjectId } from "mongodb";
 import mongoose from "mongoose";
 import { Branch } from "../branch/branch.model.js";
+import { Payment } from "../payment/payment.model.js";
 import { recoverUnsyncedPaidPaymentForParcel } from "../payment/payment.service.js";
 import { PricingService } from "../pricing/pricing.service.js";
 import { Parcel } from "./parcel.model.js";
@@ -129,6 +130,25 @@ const ensureOperatorBranch = (user: AuthUser): string => {
 
 const branchLocation = (branch: { name: string; area: string; district: string }) =>
   `${branch.name} (${branch.area}, ${branch.district})`;
+
+const usersCollection = () => mongoose.connection.getClient().db().collection("user");
+
+const ADMIN_CANCELLABLE_STATUSES = [
+  "DELIVERY_FAILED",
+  "RECEIVED_AT_DESTINATION",
+  "RECEIVED_AT_ORIGIN",
+  "DISPATCHED",
+] as const;
+
+/**
+ * Shared eligibility rules for the admin failed-parcel resolution actions.
+ * Both the resolution endpoint and the admin detail view use this helper so
+ * the UI can never offer an action the backend would reject.
+ */
+export const getAdminResolutionActions = (parcelStatus: string) => ({
+  canCancel: (ADMIN_CANCELLABLE_STATUSES as readonly string[]).includes(parcelStatus),
+  canReturnToBranch: parcelStatus === "DELIVERY_FAILED",
+});
 
 const parsePositiveInt = (value: unknown, fallback: number, field: string): number => {
   if (value === undefined || value === null || value === "") return fallback;
@@ -785,6 +805,265 @@ export const ParcelService = {
     return { parcel, history };
   },
 
+  /**
+   * Complete, sanitized admin view of a single parcel. Uses explicit field
+   * selection for every collection so internal payment credentials, gateway
+   * payloads, passwords, and session data can never leak through this DTO.
+   */
+  async getAdminParcelDetailView(parcelId: string) {
+    if (!ObjectId.isValid(parcelId)) throw httpError(400, "Invalid parcel id");
+
+    const parcel = await Parcel.findById(parcelId)
+      .select(
+        "trackingId customerId sender receiver originBranchId destinationBranchId currentBranchId category description weightKg declaredValue deliveryInstructions paymentMode parcelStatus deliveryCharge codCollectionAmount totalPayable paymentStatus deliveryAttemptCount codCollectedAmount paymentDeadlineAt paidAt paidTransactionId deliveredAt cancelledAt cancelledBy cancelReason createdAt updatedAt"
+      )
+      .lean();
+    if (!parcel) throw httpError(404, "Parcel not found");
+
+    const [history, payments, paymentSummaryAgg] = await Promise.all([
+      TrackingHistory.find({ parcelId: parcel._id })
+        .sort({ createdAt: 1 })
+        .select("status note location branchId actorUserId actorRole isPublic createdAt")
+        .lean(),
+      Payment.find({ parcelId: parcel._id })
+        .sort({ createdAt: -1 })
+        .limit(20)
+        .select(
+          "transactionId amount currency paymentMethod gatewayName status purpose failureReason paidAt expiresAt createdAt"
+        )
+        .lean(),
+      Payment.aggregate<{
+        _id: null;
+        total: number;
+        paid: number;
+        failed: number;
+        totalPaidAmount: number;
+      }>([
+        { $match: { parcelId: parcel._id } },
+        {
+          $group: {
+            _id: null,
+            total: { $sum: 1 },
+            paid: {
+              $sum: { $cond: [{ $eq: ["$status", "PAID"] }, 1, 0] },
+            },
+            failed: {
+              $sum: {
+                $cond: [
+                  { $in: ["$status", ["FAILED", "CANCELLED", "EXPIRED"]] },
+                  1,
+                  0,
+                ],
+              },
+            },
+            totalPaidAmount: {
+              $sum: {
+                $cond: [{ $eq: ["$status", "PAID"] }, "$amount", 0],
+              },
+            },
+          },
+        },
+      ]),
+    ]);
+
+    const branchIds = new Set<string>();
+    for (const value of [
+      parcel.originBranchId,
+      parcel.destinationBranchId,
+      parcel.currentBranchId,
+    ]) {
+      if (value) branchIds.add(String(value));
+    }
+    for (const entry of history) {
+      if (entry.branchId) branchIds.add(String(entry.branchId));
+    }
+
+    const userIds = new Set<string>();
+    for (const value of [parcel.customerId, parcel.cancelledBy]) {
+      if (value && ObjectId.isValid(value)) userIds.add(value);
+    }
+    for (const entry of history) {
+      if (entry.actorUserId && ObjectId.isValid(entry.actorUserId)) {
+        userIds.add(entry.actorUserId);
+      }
+    }
+
+    const [branchDocs, userDocs] = await Promise.all([
+      branchIds.size > 0
+        ? Branch.find({ _id: { $in: Array.from(branchIds) } })
+            .select("name branchCode district area")
+            .lean()
+        : Promise.resolve([]),
+      userIds.size > 0
+        ? usersCollection()
+            .find(
+              { _id: { $in: Array.from(userIds).map((id) => new ObjectId(id)) } },
+              {
+                projection: {
+                  _id: 1,
+                  name: 1,
+                  email: 1,
+                  phone: 1,
+                  status: 1,
+                },
+              }
+            )
+            .toArray()
+        : Promise.resolve([]),
+    ]);
+
+    const branchMap = new Map<
+      string,
+      {
+        id: string;
+        name: string;
+        branchCode: string;
+        district: string;
+        area: string;
+      }
+    >();
+    for (const branch of branchDocs) {
+      branchMap.set(String(branch._id), {
+        id: String(branch._id),
+        name: branch.name ?? "",
+        branchCode: branch.branchCode ?? "",
+        district: branch.district ?? "",
+        area: branch.area ?? "",
+      });
+    }
+
+    const userMap = new Map<
+      string,
+      {
+        id: string;
+        name: string;
+        email: string;
+        phone: string;
+        status: string;
+      }
+    >();
+    for (const user of userDocs) {
+      userMap.set(String(user._id), {
+        id: String(user._id),
+        name: String(user.name ?? ""),
+        email: String(user.email ?? ""),
+        phone: String(user.phone ?? ""),
+        status: String(user.status ?? ""),
+      });
+    }
+
+    const toActorRef = (id: string) => {
+      const user = userMap.get(id);
+      return user ? { id: user.id, name: user.name } : null;
+    };
+
+    const safeHistory = history.map((entry) => ({
+      id: String(entry._id),
+      status: entry.status,
+      note: entry.note ?? "",
+      location: entry.location,
+      branch: entry.branchId
+        ? branchMap.get(String(entry.branchId)) ?? null
+        : null,
+      actorRole: entry.actorRole ?? null,
+      actor: entry.actorUserId ? toActorRef(String(entry.actorUserId)) : null,
+      isPublic: Boolean(entry.isPublic),
+      createdAt: entry.createdAt ?? null,
+    }));
+
+    const failedEntries = safeHistory.filter(
+      (entry) => entry.status === "DELIVERY_FAILED"
+    );
+    const lastFailure = failedEntries[failedEntries.length - 1] ?? null;
+    const summary = paymentSummaryAgg[0] ?? {};
+    const customer = userMap.get(String(parcel.customerId ?? "")) ?? null;
+    const cancelledBy = parcel.cancelledBy
+      ? toActorRef(String(parcel.cancelledBy))
+      : null;
+
+    return {
+      parcel: {
+        id: String(parcel._id),
+        trackingId: parcel.trackingId,
+        parcelStatus: parcel.parcelStatus,
+        category: parcel.category,
+        weightKg: parcel.weightKg,
+        description: parcel.description ?? "",
+        declaredValue: parcel.declaredValue ?? 0,
+        deliveryInstructions: parcel.deliveryInstructions ?? "",
+        paymentMode: parcel.paymentMode,
+        paymentStatus: parcel.paymentStatus,
+        deliveryCharge: parcel.deliveryCharge,
+        codCollectionAmount: parcel.codCollectionAmount ?? 0,
+        totalPayable: parcel.totalPayable,
+        codCollectedAmount: parcel.codCollectedAmount ?? null,
+        deliveryAttemptCount: parcel.deliveryAttemptCount ?? 0,
+        paymentDeadlineAt: parcel.paymentDeadlineAt ?? null,
+        paidAt: parcel.paidAt ?? null,
+        paidTransactionId: parcel.paidTransactionId ?? null,
+        deliveredAt: parcel.deliveredAt ?? null,
+        createdAt: parcel.createdAt ?? null,
+        updatedAt: parcel.updatedAt ?? null,
+        sender: {
+          name: parcel.sender.name,
+          phone: parcel.sender.phone,
+          address: parcel.sender.address,
+          district: parcel.sender.district,
+          area: parcel.sender.area,
+        },
+        receiver: {
+          name: parcel.receiver.name,
+          phone: parcel.receiver.phone,
+          address: parcel.receiver.address,
+          district: parcel.receiver.district,
+          area: parcel.receiver.area,
+        },
+        customer,
+        originBranch: branchMap.get(String(parcel.originBranchId)) ?? null,
+        destinationBranch:
+          branchMap.get(String(parcel.destinationBranchId)) ?? null,
+        currentBranch: parcel.currentBranchId
+          ? branchMap.get(String(parcel.currentBranchId)) ?? null
+          : null,
+        resolution: {
+          cancelledAt: parcel.cancelledAt ?? null,
+          cancelReason: parcel.cancelReason ?? null,
+          cancelledBy,
+        },
+        failure: {
+          attemptCount: parcel.deliveryAttemptCount ?? 0,
+          maxAttempts: 3,
+          lastFailedAt: lastFailure?.createdAt ?? null,
+          lastNote: lastFailure?.note || null,
+          lastLocation: lastFailure?.location ?? null,
+        },
+      },
+      actions: getAdminResolutionActions(parcel.parcelStatus),
+      paymentSummary: {
+        gatewayPaymentCount: summary.total ?? 0,
+        paidCount: summary.paid ?? 0,
+        failedCount: summary.failed ?? 0,
+        totalPaidAmount: summary.totalPaidAmount ?? 0,
+        recentStatus: payments[0]?.status ?? null,
+      },
+      payments: payments.map((payment) => ({
+        id: String(payment._id),
+        transactionId: payment.transactionId,
+        amount: payment.amount,
+        currency: payment.currency,
+        paymentMethod: payment.paymentMethod,
+        gatewayName: payment.gatewayName,
+        status: payment.status,
+        purpose: payment.purpose,
+        failureReason: payment.failureReason ?? null,
+        paidAt: payment.paidAt ?? null,
+        expiresAt: payment.expiresAt ?? null,
+        createdAt: payment.createdAt ?? null,
+      })),
+      history: safeHistory,
+    };
+  },
+
   async adminResolveFailedParcel(admin: AuthUser, parcelId: string, payload: unknown) {
     if (!ObjectId.isValid(parcelId)) throw httpError(400, "Invalid parcel id");
     const body = (payload && typeof payload === "object" ? payload : {}) as Record<string, unknown>;
@@ -794,7 +1073,7 @@ export const ParcelService = {
     if (!parcel) throw httpError(404, "Parcel not found");
 
     if (action === "CANCEL") {
-      if (!["DELIVERY_FAILED", "RECEIVED_AT_DESTINATION", "RECEIVED_AT_ORIGIN", "DISPATCHED"].includes(parcel.parcelStatus)) {
+      if (!getAdminResolutionActions(parcel.parcelStatus).canCancel) {
         throw httpError(400, "Parcel is not eligible for admin cancellation");
       }
       if (parcel.parcelStatus === "DELIVERY_FAILED" && (parcel.deliveryAttemptCount ?? 0) < 3 && !note) {
@@ -826,7 +1105,9 @@ export const ParcelService = {
     if (action === "RETURN_TO_BRANCH") {
       // Minimal documented manual resolution: mark as received at destination/current branch for manual handling.
       // No automated return workflow; this just records an admin resolution note and keeps parcel at destination.
-      if (parcel.parcelStatus !== "DELIVERY_FAILED") throw httpError(400, "Only failed-delivery parcels can be resolved this way");
+      if (!getAdminResolutionActions(parcel.parcelStatus).canReturnToBranch) {
+        throw httpError(400, "Only failed-delivery parcels can be resolved this way");
+      }
       const dest = await Branch.findById(parcel.destinationBranchId);
       const previousStatus = parcel.parcelStatus;
       const updated = await Parcel.findOneAndUpdate(

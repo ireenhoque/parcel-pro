@@ -350,7 +350,12 @@ function AdminParcelsContent() {
                   {parcels.map((p) => (
                     <tr key={p.id} className="border-b border-border last:border-0">
                       <td className="px-4 py-3">
-                        <div className="font-medium text-foreground">{p.trackingId}</div>
+                        <Link
+                          href={`/admin/parcels/${p.id}`}
+                          className="font-medium text-primary underline-offset-4 hover:underline"
+                        >
+                          {p.trackingId}
+                        </Link>
                         <div className="text-xs text-muted-foreground">
                           {p.category} • {p.weightKg} kg
                         </div>

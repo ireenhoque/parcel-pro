@@ -111,6 +111,7 @@ Public tracking must never expose:
 - `GET /api/v1/admin/stats` returns aggregate counts and COD totals only (no customer personal information).
 - `GET /api/v1/admin/dashboard` returns MongoDB-aggregated parcel, payment, and operations counts plus five recent parcels/payments/audit events. Recent queries use explicit safe projections and never expose passwords, sessions, contact details, gateway secrets, payment internals, IP addresses, or audit metadata.
 - `GET /api/v1/admin/parcels` returns safe operational parcel DTOs only (no sender/receiver phone, email, or street address, and no internal cancellation/instruction notes).
+- `GET /api/v1/admin/parcels/:id` is ADMIN-only and uses explicit projections. It may show sender/receiver contacts and the booking customer's name/email/phone for operational review, but never exposes passwords, sessions, gateway session keys, validation IDs, raw gateway responses, gateway-internal transaction IDs, or payment-sync internals. The admin detail UI calls the existing failed-parcel resolution endpoint; those actions remain audit-logged.
 - CSV exports are ADMIN-only, use the same filters as their list endpoints, exclude passwords/tokens/session data, and prefix cells beginning with `=`, `+`, `-`, or `@` to prevent spreadsheet formula injection.
 
 ## 6. Payment Security (SSLCommerz)

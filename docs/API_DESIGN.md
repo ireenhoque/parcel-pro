@@ -301,6 +301,7 @@ All require active ADMIN session.
 | Method | Path | Access | Description | Status |
 |---|---|---:|---|---|
 | GET | `/api/v1/admin/parcels` | ADMIN | List all parcels (paginated, newest first, filterable by `search`, `parcelStatus`, `paymentMode`, `paymentStatus`, `from`, `to`; safe DTOs without customer/receiver PII) | Implemented |
+| GET | `/api/v1/admin/parcels/:id` | ADMIN | Complete safe parcel detail for administrative review: customer summary, sender/receiver contacts, branch routing, payment summary and sanitized gateway transactions, chronological tracking history, failure state, and allowed resolution actions | Implemented |
 | GET | `/api/v1/admin/dashboard` | ADMIN | Aggregated parcel/payment/operations stats plus five safe recent parcels, payments, and audit events | Implemented |
 | GET | `/api/v1/admin/stats` | ADMIN | Dashboard statistics via MongoDB aggregation (users, branches, parcels, parcel-level payment counts/COD sum; `gatewayPaymentsAvailable: false`) | Implemented |
 | GET | `/api/v1/parcels/admin/problems` | ADMIN | List failed-delivery/problem parcels for review (paginated `page`/`limit`) | Implemented |
@@ -322,6 +323,8 @@ All require active ADMIN session.
 - `cancelled`: `CANCELLED`
 
 `payments.successfulAmount` sums `amount` for `PAID` gateway payments, while `pending` counts `INITIATED`/`PENDING` and `failed` counts `FAILED`/`CANCELLED`/`EXPIRED`. `operations` reports non-suspended CUSTOMER/OPERATOR accounts and active branches. Recent parcels return safe `id`, `trackingId`, customer name, status, origin/destination branch summaries, and `createdAt`; recent payments return `id`, `transactionId`, `amount`, `currency`, `paymentMethod`, `status`, `paidAt`, and `createdAt`; recent audit events return actor name/role, action, entity, description, and `createdAt`. No passwords, sessions, contact details, gateway secrets, payment metadata, IP addresses, or audit metadata are exposed. The admin dashboard UI lives at `/admin`; the legacy `/admin/dashboard` path redirects to it.
+
+`GET /api/v1/admin/parcels/:id` returns the admin parcel-detail view used by `/admin/parcels/[id]`. Every collection is read with an explicit projection. The response contains the parcel (tracking, status, category, weight, declared value, charges, COD amount, payer state, timestamps), sender/receiver contacts, customer account summary, origin/destination/current branch summaries, resolution metadata, a delivery-failure summary, a payment summary plus up to 20 sanitized gateway transactions, and the full chronological tracking history with branch and actor context. Payment `sessionKey`, `valId`, `gatewayResponse`, `gatewayTransactionId`, `parcelSyncedAt`, and all account password/session data are excluded. `actions.canCancel`/`actions.canReturnToBranch` mirror the existing resolution rules; the detail page calls the existing `POST /api/v1/parcels/admin/:id/resolve` endpoint and never introduces new status transitions.
 
 ### 7.4 Pricing
 | Method | Path | Access | Description |

@@ -474,7 +474,7 @@ function AdminDashboardContent() {
                             >
                               <td className="py-3 pr-4">
                                 <Link
-                                  href="/admin/parcels"
+                                  href={`/admin/parcels/${parcel.id}`}
                                   className="font-mono text-xs font-medium text-primary underline-offset-4 hover:underline"
                                 >
                                   {parcel.trackingId}
