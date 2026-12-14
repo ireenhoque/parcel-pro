@@ -111,6 +111,7 @@ Keep server modules simple:
 ### Phase 5 - Operator Workflow & Tracking
 **Tasks**
 - Operator branch-scoped parcel list/detail.
+- Operator dashboard overview (`/operator`, `GET /api/v1/operator/dashboard`) with branch-scoped counts, prioritized action queue, recent branch activity, and assigned-branch summary. (Done)
 - Actions: receive, dispatch, deliver, fail delivery.
 - Max 3 delivery attempts.
 - Append tracking history for every movement.

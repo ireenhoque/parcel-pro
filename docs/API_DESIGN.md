@@ -246,6 +246,34 @@ Recent parcels include a safe `id`, `trackingId`, `parcelStatus`, destination br
 
 All require active OPERATOR session. Operator must belong to one branch and can access only assigned-branch parcels.
 
+### 6.1 Dashboard overview (implemented)
+
+| Method | Path | Access | Description |
+|---|---|---:|---|
+| GET | `/api/v1/operator/dashboard` | OPERATOR | Branch-scoped operational overview: six summary counts, prioritized action queue, and recent branch tracking activity |
+
+The operator and assigned branch are always derived from the authenticated server session (`user.branchId`); no branch id is accepted from the client. Operators without a valid assignment receive `200` with `hasAssignedBranch: false`, zero counts, and empty lists so the UI can render a clear "no branch assigned" state.
+
+Counts are produced by one MongoDB aggregation over parcels related to the assigned branch. Buckets are mutually exclusive (each parcel has one current status):
+
+- `awaitingOriginReceipt`: `BOOKED` at the assigned origin branch
+- `readyForDispatch`: `RECEIVED_AT_ORIGIN` at origin/current, excluding same-branch parcels (no interbranch dispatch needed)
+- `awaitingDestinationReceipt`: `DISPATCHED` toward the assigned destination
+- `outForDelivery`: `OUT_FOR_DELIVERY` at the assigned destination
+- `failedDeliveries`: `DELIVERY_FAILED` held at the assigned destination
+- `deliveredToday`: `DELIVERED` at the assigned destination since the start of the server day
+
+The response also includes:
+
+- `actionQueue`: up to 8 parcels ordered by urgency (failed delivery, booked, incoming arrival, ready to dispatch, at destination, out for delivery), with tracking id, status, origin/destination branch references, booking date, attempt count, and the next operator action. Failed parcels at the 3-attempt limit are flagged `requiresAdminReview` with no operator action.
+- `recentActivity`: the 10 newest tracking-history events recorded for the assigned branch, with tracking id, status, location, and timestamp.
+
+All reads use explicit field projections. No sender/receiver contact details, customer identifiers, payment fields, internal tracking notes, or unrelated branch records are returned. The endpoint performs no status transitions and preserves the existing operator workflow and audit behavior.
+
+### 6.2 Planned operator parcel aliases
+
+The implemented parcel workflow currently lives under `/api/v1/parcels/operator` (see §4.4). The paths below remain planned compatibility aliases under `/api/v1/operator`; they are listed for target API shape only.
+
 | Method | Path | Access | Description |
 |---|---|---:|---|
 | GET | `/api/v1/operator/me` | OPERATOR | Own profile + assigned branch |

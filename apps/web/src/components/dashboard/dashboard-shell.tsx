@@ -69,7 +69,7 @@ export const CUSTOMER_NAV_ITEMS: DashboardNavItem[] = [
 ];
 
 export const OPERATOR_NAV_ITEMS: DashboardNavItem[] = [
-  { label: "Dashboard", href: "/operator/dashboard", icon: "dashboard" },
+  { label: "Dashboard", href: "/operator", icon: "dashboard" },
   { label: "Parcels", href: "/operator/parcels", icon: "parcels" },
   { label: "Assigned Branch", href: "/operator/branch", icon: "branch" },
 ];

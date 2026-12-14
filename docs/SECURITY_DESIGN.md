@@ -84,6 +84,7 @@
 - Public branch reads expose **active branches only**.
 - Admin branch management endpoints require active ADMIN session.
 - Operator assigned-branch endpoint (`GET /api/v1/branches/my-assigned`) reads `branchId` from the server-side session and returns only that branch.
+- Operator dashboard (`GET /api/v1/operator/dashboard`) also derives the branch exclusively from the server session. It returns only branch-scoped aggregate counts, a limited action queue, and recent branch tracking activity. Parcel queries use explicit projections and never expose sender/receiver contacts, customer identifiers, payment data, or internal tracking notes. The dashboard page reads branch details from the existing assigned-branch endpoint rather than accepting a client branch id.
 - Do not trust branchId from operator client input (no client branch selector/parameter is used for operator branch access).
 - Future operator parcel queries/actions must be filtered by assigned branch.
 - Action-level checks (planned for parcel module):

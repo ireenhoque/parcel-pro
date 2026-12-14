@@ -29,7 +29,7 @@ export function Navbar() {
         ]
       : role === "OPERATOR"
         ? [
-            { label: "Dashboard", href: "/operator/dashboard" },
+            { label: "Dashboard", href: "/operator" },
             { label: "Operator Parcels", href: "/operator/parcels" },
             { label: "My Branch", href: "/operator/branch" },
           ]

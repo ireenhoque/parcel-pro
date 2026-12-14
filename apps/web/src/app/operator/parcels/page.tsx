@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Navbar } from "@/components/landing/navbar";
 import { Footer } from "@/components/landing/footer";
@@ -60,13 +60,27 @@ export default function OperatorParcelsPage() {
 
     // Load on demand to avoid effect-setState lint; auto-trigger once via render guard below.
 
-  const openDetail = async (id: string) => {
+  const openDetail = useCallback(async (id: string) => {
     setSelectedId(id); setDetail(null); setActionError(null); setFailReason(""); setCodAmount("");
     setDetailLoading(true);
     try { setDetail(await apiRequest<Detail>(`/api/v1/parcels/operator/${id}`)); }
     catch (e) { setActionError(e instanceof Error ? e.message : "Failed to load parcel"); }
     finally { setDetailLoading(false); }
-  };
+  }, []);
+
+  // Dashboard deep links use /operator/parcels?parcel=<id>. Open that parcel
+  // once the operator session is ready; normal queue usage is unchanged.
+  const focusHandled = useRef(false);
+  useEffect(() => {
+    if (focusHandled.current || !session || role !== "OPERATOR") return;
+    const focusId = new URLSearchParams(window.location.search).get("parcel");
+    if (!focusId) return;
+    const timer = window.setTimeout(() => {
+      focusHandled.current = true;
+      void openDetail(focusId);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [session, role, openDetail]);
 
   const doAction = async (action: string, body?: unknown, confirmText?: string) => {
     if (!selectedId) return;

@@ -415,6 +415,56 @@ export type CustomerDashboardResponse = {
   recentPayments: CustomerDashboardPayment[];
 };
 
+export type OperatorDashboardStats = {
+  awaitingOriginReceipt: number;
+  readyForDispatch: number;
+  awaitingDestinationReceipt: number;
+  outForDelivery: number;
+  failedDeliveries: number;
+  deliveredToday: number;
+};
+
+export type OperatorNextAction =
+  | "RECEIVE_AT_ORIGIN"
+  | "DISPATCH"
+  | "RECEIVE_AT_DESTINATION"
+  | "OUT_FOR_DELIVERY"
+  | "COMPLETE_DELIVERY";
+
+export type OperatorBranchRef = {
+  id: string;
+  name: string;
+  branchCode: string;
+};
+
+export type OperatorActionItem = {
+  id: string;
+  trackingId: string;
+  parcelStatus: string;
+  nextAction: OperatorNextAction | null;
+  requiresAdminReview: boolean;
+  deliveryAttemptCount: number;
+  originBranch: OperatorBranchRef | null;
+  destinationBranch: OperatorBranchRef | null;
+  createdAt: string | null;
+};
+
+export type OperatorActivityItem = {
+  id: string;
+  parcelId: string;
+  trackingId: string;
+  status: string;
+  location: string;
+  createdAt: string | null;
+};
+
+export type OperatorDashboardResponse = {
+  hasAssignedBranch: boolean;
+  stats: OperatorDashboardStats;
+  actionQueue: OperatorActionItem[];
+  recentActivity: OperatorActivityItem[];
+};
+
 export type PaymentLookupResponse = {
   payment: {
     id: string;
